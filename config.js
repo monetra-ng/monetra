@@ -10,6 +10,8 @@ export const CONFIG = {
   adminEmail: "ahmadmamani405@gmail.com",
   // The address of your payment server (set this after you deploy it). Leave empty to keep payments off:
   payApi: "",
+  // Server that sends phone notifications (Cloudflare Worker, /notify). Leave empty to turn notifications off:
+  notifyApi: "https://monetra-pay.ahmadmamani405.workers.dev",
   // Links used by Invite friends. Change these if your GitHub name changes:
   inviteApk: "https://github.com/monetra-ng/monetra/releases/latest",
   inviteWeb: "https://monetra-ng.github.io/monetra/"

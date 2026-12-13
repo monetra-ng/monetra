@@ -1,5 +1,5 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {getAuth,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,updateProfile,sendPasswordResetEmail,reauthenticateWithCredential,EmailAuthProvider,updatePassword,deleteUser} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getAuth,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,updateProfile,sendPasswordResetEmail,reauthenticateWithCredential,EmailAuthProvider,updatePassword,deleteUser,GoogleAuthProvider,signInWithPopup,signInWithCredential,reauthenticateWithPopup} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {getFirestore,collection,collectionGroup,doc,setDoc,updateDoc,deleteDoc,getDoc,query,where,onSnapshot,serverTimestamp,addDoc,orderBy,limit,increment,arrayUnion,arrayRemove,Timestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {CONFIG} from "./config.js";
 
@@ -211,6 +211,7 @@ if(configured){
   onAuthStateChanged(auth,function(u){
     var changed=(S.user&&S.user.uid)!==(u&&u.uid);
     S.authReady=true;S.user=u;clearSubs();
+    if(!u)PUSH.uid='';
     S.chats=[];S.all=[];S.favs=[];S.reports=[];S.ordB=[];S.ordS=[];S.ordA=[];S.vf=null;S.vfs=[];
     if(changed)resetUi();
     if(u&&isAdmin()){
@@ -236,7 +237,7 @@ if(configured){
     if(u&&S.view==='auth'){S.view='home';S.anim=true;S.hist=[]}
     if(!u&&AUTHV.indexOf(S.view)>-1){S.view='home';S.hist=[]}
     render();
-    if(u)checkPayReturn();
+    if(u){checkPayReturn();checkConsent(u);initPush(u)}
   });
 }
 var AUTHV=['verify','mygigs','gig','inbox','chat','saved','pass','orders','order','newreq','payout','profedit'];
@@ -257,10 +258,19 @@ function navBackPage(){
 }
 window.addEventListener('popstate',function(){navBackPage()});
 /* Android back button: go to the previous page, close a popup, or press twice at Home to leave */
-var APPP=NATIVE&&window.Capacitor.Plugins&&window.Capacitor.Plugins.App,lastBack=0;
+function capPlugin(n){
+  try{
+    var C=window.Capacitor;if(!C)return null;
+    if(C.Plugins&&C.Plugins[n])return C.Plugins[n];
+    if(C.isPluginAvailable&&C.isPluginAvailable(n)&&C.registerPlugin)return C.registerPlugin(n);
+  }catch(e){}
+  return null;
+}
+var APPP=NATIVE&&capPlugin('App'),lastBack=0;
 if(APPP&&APPP.addListener){
   APPP.addListener('backButton',function(){
     if(document.getElementById('sheet')){closeSheet();return}
+    if(document.getElementById('cgate'))return;
     var onb=document.getElementById('onb');if(onb){onb.remove();return}
     if(navBackPage())return;
     if(Date.now()-lastBack<2200){if(APPP.exitApp)APPP.exitApp();return}
@@ -591,7 +601,7 @@ function openOrder(){
     try{
       try{await setDoc(doc(db,'chats',ow+'_'+me),{providerUid:ow,buyerUid:me,participants:[ow,me],providerName:l.name,buyerName:bn,serviceTitle:l.title},{merge:true})}catch(x){}
       var ref=await addDoc(collection(db,'orders'),{serviceId:l.id,providerUid:ow,buyerUid:me,participants:[ow,me],providerName:l.name,buyerName:bn,serviceTitle:l.title,pkgName:p.name,price:p.price,days:p.days||0,revLimit:Math.max(0,Math.min(5,parseInt(rv,10)||0)),revisions:0,note:(document.getElementById('o_note').value||'').trim().slice(0,300),status:'requested',commissionPct:commissionPct(),createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
-      closeSheet();S.oid=ref.id;S.otab='buy';toast('Order sent! 🎉 The seller will reply.');confetti(36);go('order');
+      notifyPeer({kind:'order',orderId:ref.id});closeSheet();S.oid=ref.id;S.otab='buy';toast('Order sent! 🎉 The seller will reply.');confetti(36);go('order');
     }catch(x){var er=document.getElementById('oerr');if(er)er.textContent='Could not send the order. Check your connection and try again.';b.disabled=false}
   });
 }
@@ -613,7 +623,7 @@ async function shareApp(){
   var apk=(CONFIG&&CONFIG.inviteApk)||'https://github.com/ahmadmamaniadam012-cloud/monetra/releases/latest';
   var web=(CONFIG&&CONFIG.inviteWeb)||'https://ahmadmamaniadam012-cloud.github.io/monetra/';
   var text='Monetra: find services across Nigeria, or sell yours. It is free to join.\n\nAndroid app: '+apk+'\niPhone or browser: '+web;
-  var P=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.Share;
+  var P=capPlugin('Share');
   if(P&&P.share){try{await P.share({title:'Monetra',text:text,dialogTitle:'Invite friends'})}catch(e){}return}
   if(navigator.share){try{await navigator.share({title:'Monetra',text:text})}catch(e){}return}
   try{await navigator.clipboard.writeText(text);toast('Invite copied. Paste it in WhatsApp.')}catch(e){toast('Could not copy. Try again.')}
@@ -641,9 +651,9 @@ function authView(){
   var up=S.tab==='up';
   return '<div class="authbox"><div class="logo big">M</div><h1>'+(up?'Create your account':'Welcome back')+'</h1><p class="note">'+(up?'Free to join. Order from sellers or sell your own services. Sellers pay '+commissionPct()+'% only when a job is completed.':'Sign in to order, chat, save services and manage your gigs.')+'</p></div>'+
    '<div class="panel"><div class="tabs"><button class="chip" data-tab="in" aria-pressed="'+!up+'" type="button">Sign in</button><button class="chip" data-tab="up" aria-pressed="'+up+'" type="button">Create account</button></div>'+
-   '<div class="form">'+(up?'<label class="full">Your name<input id="a_name" maxlength="40" autocomplete="name"></label>':'')+'<label class="full">Email<input id="a_email" type="email" autocomplete="email" inputmode="email"></label><label class="full">Password (6 or more characters)<input id="a_pass" type="password" autocomplete="'+(up?'new-password':'current-password')+'"></label>'+
+   '<div class="form">'+googleBtn()+(up?'<label class="full">Your name<input id="a_name" maxlength="40" autocomplete="name"></label>':'')+'<label class="full">Email<input id="a_email" type="email" autocomplete="email" inputmode="email"></label><label class="full">Password (6 or more characters)<input id="a_pass" type="password" autocomplete="'+(up?'new-password':'current-password')+'"></label>'+
    (up?'<label class="full check consent"><input id="a_agree" type="checkbox"> <span>I am 18 or older. I agree to the <button class="linkbtn" type="button" data-legal="terms">Terms of service</button> and the <button class="linkbtn" type="button" data-legal="privacy">Privacy policy</button>.</span></label>':'')+
-   '<div class="full err" id="err" role="alert">'+esc(S.err)+'</div><div class="full"><button class="btn" id="authGo" type="button">'+(up?'Create account':'Sign in')+'</button> <button class="btn ghost" data-go="home" data-root="1" type="button">Back</button>'+(up?'':' <button class="btn ghost" id="forgot" type="button">Forgot password?</button>')+'</div>'+
+   '<div class="full err" id="err" role="alert">'+esc(S.err)+'</div><div class="full"><button class="btn" id="authGo" type="button">'+(up?'Create account':'Sign in')+'</button> <button class="btn ghost" data-go="home" data-root="1" type="button">Back</button>'+(up?'':' <button class="linkbtn" id="forgot" type="button">Forgot password?</button>')+'</div>'+
    '</div></div>'+legalLinks();
 }
 function authErr(e){var c=e&&e.code||'';if(c.indexOf('invalid-email')>-1)return 'That email does not look right.';if(c.indexOf('weak-password')>-1)return 'Use a password with at least 6 characters.';if(c.indexOf('email-already')>-1)return 'This email already has an account. Tap Sign in.';if(c.indexOf('invalid-credential')>-1||c.indexOf('wrong-password')>-1||c.indexOf('user-not-found')>-1)return 'Wrong email or password.';if(c.indexOf('too-many')>-1)return 'Too many tries. Wait a few minutes and try again.';if(c.indexOf('network')>-1)return 'No connection. Check your data and try again.';return 'Something went wrong. Try again.'}
@@ -662,7 +672,7 @@ function accountView(){
    (isAdmin()?'':li('check',vfStatus()==='ok'?'Verified':'Get verified',vfLabel(),'data-go="verify"'))+
    (gigs.length&&payOn()?li('doc','Payout account',S.priv?('Paid to '+esc(S.priv.accountName)+' ending '+esc(S.priv.last4)):'Add your bank to get paid in the app','data-go="payout"'):'')+
    li('saved','Saved services',S.favs.length+' saved','data-go="saved"')+
-   li('lock','Change password','Use your current password','data-go="pass"')+
+   (hasPw()?li('lock','Change password','Use your current password','data-go="pass"'):'')+
    common+
    li('out','Sign out','','id="out"')+
    (isAdmin()?'':li('trash','Delete account','Remove your login, profile, gigs and saved items','id="delAcct"'))+
@@ -733,14 +743,14 @@ async function changePass(btn){
   }
 }
 function openDelete(){
-  sheet('<div class="sh-t">Delete your account?</div><p class="note" style="margin:0 8px 8px">This removes your login, profile, gigs, saved items, payout details and your reviews. It cannot be undone. Chats and orders you shared with other people may stay for their records, with your name changed to “Deleted user”. Type your password to confirm.</p><input id="d_pass" type="password" autocomplete="current-password" placeholder="Your password" style="width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)"><div class="err" id="derr" role="alert"></div><button class="btn danger" type="button" id="dGo">Delete my account</button><button class="btn ghost" type="button" id="dNo">Cancel</button>',async function(e){
+  sheet('<div class="sh-t">Delete your account?</div><p class="note" style="margin:0 8px 8px">This removes your login, profile, gigs, saved items, payout details and your reviews. It cannot be undone. Chats and orders you shared with other people may stay for their records, with your name changed to “Deleted user”. '+(hasPw()?'Type your password to confirm.':'You will confirm with Google.')+'</p>'+(hasPw()?'<input id="d_pass" type="password" autocomplete="current-password" placeholder="Your password" style="width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)">':'')+'<div class="err" id="derr" role="alert"></div><button class="btn danger" type="button" id="dGo">Delete my account</button><button class="btn ghost" type="button" id="dNo">Cancel</button>',async function(e){
     if(e.target.closest('#dNo')){closeSheet();return}
     var b=e.target.closest('#dGo');if(!b)return;
-    var pw=document.getElementById('d_pass').value,er=document.getElementById('derr');
-    if(!pw){er.textContent='Type your password.';return}
+    var pwEl=document.getElementById('d_pass'),pw=pwEl?pwEl.value:'',er=document.getElementById('derr');
+    if(hasPw()&&!pw){er.textContent='Type your password.';return}
     b.disabled=true;
     try{
-      await reauthenticateWithCredential(auth.currentUser,EmailAuthProvider.credential(S.user.email,pw));
+      await reauthAny(pw);
       S.deleting=true;var uid=S.user.uid,gs=myGigs().slice();
       for(var i=0;i<gs.length;i++){try{await deleteDoc(doc(db,'services',gs[i].id,'media','gallery'))}catch(x){}try{await deleteDoc(doc(db,'services',gs[i].id))}catch(x){}}
       var rv=S.reviews.filter(function(r){return r.reviewerUid===uid&&r.serviceId});
@@ -752,10 +762,12 @@ function openDelete(){
       try{await deleteDoc(doc(db,'consents',uid))}catch(x){}
       try{await deleteDoc(doc(db,'verifications',uid))}catch(x){}
       try{await deleteDoc(doc(db,'idok',uid))}catch(x){}
+      try{await deleteDoc(doc(db,'fcmTokens',uid))}catch(x){}
       try{await deleteDoc(doc(db,'profiles',uid))}catch(x){}
       await deleteUser(auth.currentUser);
+      setTimeout(function(){S.deleting=false},2500);
       closeSheet();go('home',{root:true});toast('Your account was deleted.');
-    }catch(x){S.deleting=false;var c=(x&&x.code)||'';er.textContent=c.indexOf('wrong-password')>-1||c.indexOf('invalid-credential')>-1?'Wrong password.':'Could not delete. Try again.';b.disabled=false}
+    }catch(x){S.deleting=false;var c=(x&&x.code)||'';er.textContent=c.indexOf('wrong-password')>-1||c.indexOf('invalid-credential')>-1?'Wrong password.':(googleErr(x)||'Could not delete. Try again.');b.disabled=false}
   });
 }
 
@@ -965,6 +977,139 @@ function vfReject(uid){
     catch(x){document.getElementById('serr').textContent='Could not save. Try again.'}
   });
 }
+/* ---------- Google sign-in, consent gate ---------- */
+var GSVG='<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+function googleBtn(){return '<div class="full"><button class="btn ghost gbtn" id="googleGo" type="button">'+GSVG+'<span>Continue with Google</span></button></div><div class="full orsep"><span>or use your email</span></div>'}
+function provIds(){var u=auth&&auth.currentUser;return ((u&&u.providerData)||[]).map(function(p){return p.providerId})}
+function isGoogleUser(){return provIds().indexOf('google.com')>-1}
+function hasPw(){return provIds().indexOf('password')>-1}
+function googleErr(x){
+  var c=(x&&x.code)||'',m=String((x&&x.message)||x||'');
+  if(c.indexOf('popup-closed')>-1||c.indexOf('cancelled-popup')>-1||/cancel+ed|12501|user_cancel/i.test(m))return '';
+  if(c.indexOf('popup-blocked')>-1)return 'Your browser blocked the Google window. Allow pop-ups, or use your email.';
+  if(c.indexOf('unauthorized-domain')>-1)return 'Google sign-in is not allowed on this website yet.';
+  if(c.indexOf('operation-not-allowed')>-1)return 'Google sign-in is not switched on yet.';
+  if(c.indexOf('network')>-1)return 'No connection. Check your data and try again.';
+  if(c.indexOf('account-exists')>-1)return 'This email already has an account. Sign in with your email and password.';
+  return 'Could not sign in with Google. '+(NATIVE?'('+(c||m).slice(0,60)+') ':'')+'Try again or use your email.';
+}
+async function googleToken(){
+  var P=NATIVE&&capPlugin('FirebaseAuthentication');
+  if(!P||!P.signInWithGoogle){var e=new Error('not-set-up');e.code='native/not-set-up';throw e}
+  var r=await P.signInWithGoogle();var t=r&&r.credential&&r.credential.idToken;
+  if(!t){var e2=new Error('no-token');e2.code='native/no-token';throw e2}
+  return t;
+}
+async function googleSignIn(btn){
+  setErr('');if(btn)btn.disabled=true;
+  try{
+    if(NATIVE){
+      if(!capPlugin('FirebaseAuthentication')){setErr('Google sign-in is not in this app version yet. Use your email.');return}
+      await signInWithCredential(auth,GoogleAuthProvider.credential(await googleToken()));
+    }else{
+      await signInWithPopup(auth,new GoogleAuthProvider());
+    }
+  }catch(x){setErr(googleErr(x))}
+  finally{if(btn)btn.disabled=false}
+}
+async function reauthAny(pw){
+  var u=auth.currentUser;
+  if(hasPw()){await reauthenticateWithCredential(u,EmailAuthProvider.credential(S.user.email,pw));return}
+  if(NATIVE)await reauthenticateWithCredential(u,GoogleAuthProvider.credential(await googleToken()));
+  else await reauthenticateWithPopup(u,new GoogleAuthProvider());
+}
+/* people who join with Google do not see the sign-up checkbox, so ask once */
+async function checkConsent(u){
+  if(!u||isAdmin()||S.deleting||!isGoogleUser())return;
+  try{var s=await getDoc(doc(db,'consents',u.uid));if(s.exists()||!S.user||S.user.uid!==u.uid)return}catch(e){return}
+  consentGate(u);
+}
+function consentGate(u){
+  if(document.getElementById('cgate'))return;
+  var d=document.createElement('div');d.id='cgate';d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');d.setAttribute('aria-label','Confirm to continue');
+  d.innerHTML='<div class="cgi"><div class="logo big">M</div><h2>One last step</h2><p class="note">Please confirm before you use Monetra.</p>'+
+   '<label class="consent cgl"><input id="cg_ok" type="checkbox"> <span>I am 18 or older. I agree to the <button class="linkbtn" type="button" data-legal="terms">Terms of service</button> and the <button class="linkbtn" type="button" data-legal="privacy">Privacy policy</button>.</span></label>'+
+   '<div class="err" id="cg_err" role="alert"></div><button class="btn" type="button" id="cgGo">Continue</button><button class="btn ghost" type="button" id="cgNo">Cancel and sign out</button></div>';
+  d.addEventListener('click',async function(e){
+    var b=e.target.closest('button');if(!b)return;
+    if(b.id==='cgNo'){d.remove();try{await signOut(auth)}catch(x){}go('home',{root:true});return}
+    if(b.id==='cgGo'){
+      if(!document.getElementById('cg_ok').checked){document.getElementById('cg_err').textContent='Tick the box to continue.';return}
+      b.disabled=true;
+      try{await setDoc(doc(db,'consents',u.uid),{terms:LEGAL_VER,privacy:LEGAL_VER,age18:true,at:serverTimestamp()});d.remove();toast('Welcome to Monetra.')}
+      catch(x){document.getElementById('cg_err').textContent='Could not save. Check your connection and try again.';b.disabled=false}
+    }
+  });
+  document.body.appendChild(d);
+  var f=document.getElementById('cg_ok');if(f)try{f.focus()}catch(e){}
+}
+/* ---------- push notifications (Android app) ---------- */
+var PUSH={uid:'',bound:false,token:'',asked:false};
+function notifyApi(){return (CONFIG&&CONFIG.notifyApi)||''}
+async function notifyPeer(body){
+  var base=notifyApi();if(!base||!S.user||!auth||!auth.currentUser)return;
+  try{
+    var tok=await auth.currentUser.getIdToken();
+    fetch(base+'/notify',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tok},body:JSON.stringify(body)}).catch(function(){});
+  }catch(e){}
+}
+function saveToken(){
+  if(!PUSH.token||!PUSH.uid||!S.user||S.user.uid!==PUSH.uid)return;
+  setDoc(doc(db,'fcmTokens',PUSH.uid),{token:PUSH.token,platform:'android',at:serverTimestamp()}).catch(function(){});
+}
+async function dropToken(uid){
+  PUSH.uid='';
+  try{if(uid)await deleteDoc(doc(db,'fcmTokens',uid))}catch(e){}
+}
+function openFromPush(d){
+  d=d||{};var tries=0;
+  (function go2(){
+    if(!S.user){if(tries++<20)setTimeout(go2,300);return}
+    if(d.kind==='chat'&&d.chatId){
+      var c=S.chats.find(function(x){return x.id===d.chatId});
+      if(!c&&tries++<20){setTimeout(go2,300);return}
+      S.chatMeta=c||S.chatMeta;showChat(d.chatId);return;
+    }
+    if(d.kind==='order'&&d.orderId){S.oid=d.orderId;go('order')}
+  })();
+}
+function bindPush(P){
+  if(PUSH.bound)return;PUSH.bound=true;
+  P.addListener('registration',function(t){PUSH.token=t&&t.value||'';saveToken()});
+  P.addListener('registrationError',function(){});
+  P.addListener('pushNotificationReceived',function(n){
+    var d=(n&&n.data)||{};
+    if(S.view==='chat'&&d.chatId&&d.chatId===S.chatId)return;
+    toast(((n&&n.title)||'Monetra')+': '+((n&&n.body)||''));
+  });
+  P.addListener('pushNotificationActionPerformed',function(a){openFromPush(a&&a.notification&&a.notification.data)});
+}
+function pushRegister(P){
+  try{if(P.createChannel)P.createChannel({id:'messages',name:'Messages and orders',description:'New messages and order updates',importance:4,visibility:1,vibration:true})}catch(e){}
+  P.register().catch(function(){});
+}
+function pushAsk(P){
+  if(PUSH.asked||document.getElementById('sheet')||S.view==='chat'||!S.user){return}
+  PUSH.asked=true;
+  sheet('<div class="sh-t">Turn on notifications?</div><p class="note" style="margin:0 8px 8px">Get a message on your phone when someone writes to you or an order changes. You can turn it off any time in your phone settings.</p><button class="btn" type="button" id="pnYes">Turn on</button><button class="btn ghost" type="button" id="pnNo">Not now</button>',async function(e){
+    if(e.target.closest('#pnNo')){try{localStorage.setItem('pushNo',String(Date.now()))}catch(x){}closeSheet();return}
+    if(!e.target.closest('#pnYes'))return;
+    closeSheet();
+    try{var r=await P.requestPermissions();if(r&&r.receive==='granted')pushRegister(P);else{try{localStorage.setItem('pushNo',String(Date.now()))}catch(x){}}}catch(x){}
+  });
+}
+function initPush(u){
+  var P=NATIVE&&capPlugin('PushNotifications');
+  if(!P||!u||PUSH.uid===u.uid)return;
+  PUSH.uid=u.uid;bindPush(P);
+  P.checkPermissions().then(function(r){
+    var st=r&&r.receive;
+    if(st==='granted'){pushRegister(P);return}
+    var last=0;try{last=Number(localStorage.getItem('pushNo'))||0}catch(e){}
+    if(last&&Date.now()-last<7*864e5)return;
+    setTimeout(function(){if(S.user&&S.user.uid===u.uid)pushAsk(P)},4000);
+  }).catch(function(){});
+}
 
 /* ---------- orders list ---------- */
 function ordPill(o,me){var cls=o.status==='completed'?'ok':(o.status==='cancelled'||o.status==='declined')?'bad':'';return '<span class="pill '+cls+'">'+esc(ostat(o,me))+'</span>'}
@@ -1039,7 +1184,7 @@ function orderView(){
 }
 async function setOrder(o,patch,okMsg){
   patch.updatedAt=serverTimestamp();
-  try{await updateDoc(doc(db,'orders',o.id),patch);if(okMsg)toast(okMsg);return true}
+  try{await updateDoc(doc(db,'orders',o.id),patch);if(okMsg)toast(okMsg);notifyPeer({kind:'order',orderId:o.id});return true}
   catch(e){toast('Could not update. Check your connection and try again.');return false}
 }
 function noteSheet(title,help,ph,label,req,fn){
@@ -1175,6 +1320,7 @@ async function sendMsg(img){
     var data={from:S.user.uid,text:txt,at:serverTimestamp()};if(img)data.img=img;
     await addDoc(collection(db,'chats',S.chatId,'messages'),data);
     await updateDoc(doc(db,'chats',S.chatId),{lastText:txt.slice(0,80),lastFrom:S.user.uid,updatedAt:serverTimestamp()});
+    notifyPeer({kind:'chat',chatId:S.chatId});
   }catch(e){if(!img&&inp)inp.value=txt;toast('Message not sent. Check your connection.')}
 }
 function openZoom(src,alt){sheet('<img class="zoomimg" src="'+esc(src)+'" alt="'+esc(alt||'Enlarged photo from the chat')+'"><button class="btn ghost" type="button" id="zClose">Close</button>',function(e){if(e.target.closest('#zClose'))closeSheet()})}
@@ -1196,8 +1342,8 @@ function openOffer(){
     if(price<100){er.textContent='Type a price of at least ₦100.';return}
     var g=gigs[gi];b.disabled=true;
     try{
-      await addDoc(collection(db,'orders'),{serviceId:g.id,providerUid:S.user.uid,buyerUid:c.buyerUid,participants:[S.user.uid,c.buyerUid],providerName:g.name,buyerName:c.buyerName||'Customer',serviceTitle:g.title,pkgName:'Custom offer',price:price,days:Math.min(365,n('of_days')),revLimit:Math.min(5,n('of_rev')),revisions:0,note:desc.slice(0,500),status:'offered',custom:true,commissionPct:commissionPct(),createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
-      closeSheet();toast('Offer sent. 💰');
+      var ofr=await addDoc(collection(db,'orders'),{serviceId:g.id,providerUid:S.user.uid,buyerUid:c.buyerUid,participants:[S.user.uid,c.buyerUid],providerName:g.name,buyerName:c.buyerName||'Customer',serviceTitle:g.title,pkgName:'Custom offer',price:price,days:Math.min(365,n('of_days')),revLimit:Math.min(5,n('of_rev')),revisions:0,note:desc.slice(0,500),status:'offered',custom:true,commissionPct:commissionPct(),createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+      closeSheet();toast('Offer sent. 💰');notifyPeer({kind:'order',orderId:ofr.id});
     }catch(x){er.textContent='Could not send the offer. Check your connection and try again.';b.disabled=false}
   });
 }
@@ -1284,14 +1430,16 @@ function legalBody(k){
    '<li><b>Saved services (private):</b> the list of services you tapped the heart on.</li>'+
    '<li><b>Reports (private):</b> what you tell us when you report a gig or a person.</li>'+
    '<li><b>ID check (optional, private):</b> if you ask for a Verified tick you send a photo of your ID, a selfie holding it and the name on the ID. Only the Monetra admin can see them. We delete the photos as soon as the check is done and keep only the name, the ID type and the result. An ID photo can show your ID number, so send it only if you agree.</li>'+
+   '<li><b>Google sign-in (optional):</b> if you choose “Continue with Google” we receive your name and email from Google. We never see your Google password.</li>'+
+   '<li><b>Notifications (Android app, optional):</b> if you allow them, a device token so we can send you alerts for new messages and order updates. It is deleted when you sign out or delete your account.</li>'+
    '<li><b>Your agreement:</b> a record that you agreed to the Terms and confirmed you are 18 or older, with the date and version.</li>'+
    (on?'<li><b>Payments:</b> if you set up a payout account we keep the account name, the last 4 digits and a payment code. Card and bank details are typed on Paystack. We never see or store full card numbers.</li>':'<li><b>Payments:</b> in-app payment is switched off for now. If we switch it on, we will keep only your payout account name, the last 4 digits and a payment code. Card and bank details will be typed on Paystack’s page.</li>')+
    '</ul><p>We do <b>not</b> ask for your phone number, home address, GPS location or contacts, and we never ask you to type an ID number. The app does not use your camera or microphone by itself. When you add a photo, you choose the file yourself.</p>'+
    '<h3>Who sees your data</h3><p>Public: your profile, your live gigs, your reviews and your job requests. Private: chats, orders, saved services, reports and ID check photos. We do not sell your data and we do not share it with advertisers.</p>'+
    '<h3>Service providers we use</h3><ul>'+
-   '<li><b>Google Firebase</b> keeps the login and the database.</li>'+
+   '<li><b>Google Firebase</b> keeps the login and the database, and delivers phone notifications (they carry the sender’s name and the first words of a message or an order update).</li>'+
    '<li><b>GitHub</b> hosts the website and the app download.</li>'+
-   (on?'<li><b>Cloudflare</b> runs our payment server and <b>Paystack</b> processes payments.</li>':'<li><b>Cloudflare</b> and <b>Paystack</b> will be used only if we switch on in-app payment.</li>')+
+   (on?'<li><b>Cloudflare</b> runs our notification and payment server and <b>Paystack</b> processes payments.</li>':'<li><b>Cloudflare</b> runs the server that asks Google to send notifications. It does not store them. <b>Paystack</b> will be used only if we switch on in-app payment.</li>')+
    '<li><b>WhatsApp</b> opens only if you tap a WhatsApp link.</li></ul>'+
    '<p>The app has no analytics, no advertising trackers and no social media pixels. It does not load fonts or scripts from other advertising or tracking sites.</p>'+
    '<h3>Data stored outside Nigeria</h3><p>Our providers use servers in other countries, so your data can be processed outside Nigeria. They are bound by their own security and privacy terms.</p>'+
@@ -1496,7 +1644,8 @@ app.addEventListener('click',async function(e){
       if(d.rp==='remove'){await updateDoc(doc(db,'services',d.id),{status:'removed'});await updateDoc(doc(db,'reports',d.rid),{status:'closed'})}
       if(d.rp==='close'){await updateDoc(doc(db,'reports',d.rid),{status:'closed'})}
     }catch(y){toast('Could not update the report.')}return}
-  if(id==='out'){confirmSheet('Sign out?','You will need your email and password to sign in again.','Sign out',async function(){try{await signOut(auth)}catch(x){}go('home',{root:true});toast('You are signed out.')});return}
+  if(id==='googleGo'){googleSignIn(t);return}
+  if(id==='out'){confirmSheet('Sign out?','You will need to sign in again.','Sign out',async function(){try{await dropToken(S.user&&S.user.uid)}catch(x){}try{await signOut(auth)}catch(x){}go('home',{root:true});toast('You are signed out.')});return}
   if(id==='share'){shareApp();return}
   if(id==='install'){if(S.installEvt){S.installEvt.prompt();S.installEvt=null;render()}return}
   if(id==='passGo'){changePass(t);return}

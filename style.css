@@ -766,3 +766,17 @@ footer{color:var(--muted)}
 .vfimgs img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;cursor:zoom-in;background:var(--soft)}
 .vfc .acts{display:flex;gap:8px;flex-wrap:wrap}
 
+/* ----- Google sign-in, consent gate ----- */
+.gbtn{width:100%;gap:10px;padding:12px 16px}
+.orsep{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:.8rem}
+.orsep::before,.orsep::after{content:"";flex:1;height:1px;background:var(--line)}
+#cgate{position:fixed;inset:0;z-index:70;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px max(20px,env(safe-area-inset-right,0px)) 24px max(20px,env(safe-area-inset-left,0px))}
+.cgi{width:100%;max-width:380px;display:flex;flex-direction:column;gap:12px;text-align:center}
+.cgi .logo.big{margin:0 auto 4px;transform:none;background:var(--brand);color:var(--brand-ink)}
+.cgi h2{font-size:1.5rem}
+.cgl{text-align:left;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
+.cgi .btn{width:100%}
+.logo{background:var(--brand);color:var(--brand-ink);transform:none;border-radius:12px}
+.logo.big{border-radius:16px}
+.form .full .btn{margin:0 6px 8px 0}
+
