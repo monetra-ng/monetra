@@ -1,0 +1,52 @@
+name: Test Monetra app on emulator
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Download latest app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --repo monetra-ng/monetra --pattern Monetra.apk
+      - name: Write test script
+        run: |
+          cat > emu.sh <<'EOF'
+          set +e
+          adb install -r Monetra.apk
+          adb logcat -c
+          adb shell monkey -p com.monetra.app -c android.intent.category.LAUNCHER 1
+          sleep 25
+          echo "app running (pid, empty = crashed): $(adb shell pidof com.monetra.app)" > report.txt
+          echo "--- crash log ---" >> report.txt
+          adb logcat -d -b crash >> report.txt
+          echo "--- related log lines ---" >> report.txt
+          adb logcat -d | grep -E "AndroidRuntime|FirebaseApp|Capacitor|Firebase|monetra" | head -80 >> report.txt
+          echo "--- text on screen ---" >> report.txt
+          adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+          adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -40 >> report.txt
+          EOF
+      - name: Run app in emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash emu.sh
+      - name: Show result
+        if: always()
+        run: |
+          cat report.txt || true
+          echo "### Test result" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          head -150 report.txt >> $GITHUB_STEP_SUMMARY || true
+          echo '```' >> $GITHUB_STEP_SUMMARY
