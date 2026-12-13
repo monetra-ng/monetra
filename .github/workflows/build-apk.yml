@@ -56,6 +56,22 @@ jobs:
           npx cap add android
           if [ "$HAS_GS" = "1" ]; then cp google-services.json android/app/google-services.json; fi
           npx cap sync android
+          # The Google sign-in plugin needs this library at run time, otherwise the app closes when it opens
+          if [ "$HAS_GS" = "1" ] && [ "$FORMAT" != "aab" ]; then
+            cat >> android/app/build.gradle <<'EOF'
+
+          dependencies {
+              implementation "com.google.android.gms:play-services-auth:21.2.0"
+          }
+          EOF
+          fi
+      - name: Check Google file
+        run: |
+          if [ ! -f google-services.json ]; then exit 0; fi
+          echo "### Google file check" >> $GITHUB_STEP_SUMMARY
+          if grep -q '"package_name": *"com.monetra.app"' google-services.json; then echo "- app name matches: ok" >> $GITHUB_STEP_SUMMARY; else echo "- WARNING: app name in google-services.json is not com.monetra.app" >> $GITHUB_STEP_SUMMARY; fi
+          if grep -q '"client_type": *3' google-services.json; then echo "- web sign-in id: ok" >> $GITHUB_STEP_SUMMARY; else echo "- WARNING: no web client id. Enable Google in Firebase Authentication, add the SHA-1, download google-services.json again and upload it" >> $GITHUB_STEP_SUMMARY; fi
+          if grep -q '"certificate_hash"' google-services.json; then echo "- SHA-1 added: ok" >> $GITHUB_STEP_SUMMARY; else echo "- WARNING: no SHA-1 in google-services.json" >> $GITHUB_STEP_SUMMARY; fi
       - name: Notification icon and permission
         run: |
           if [ ! -f google-services.json ]; then echo "No google-services.json, skipping"; exit 0; fi
@@ -118,6 +134,54 @@ jobs:
             $BT/zipalign -p 4 "$UNS" aligned.apk
             $BT/apksigner sign --ks monetra.p12 --ks-pass env:KEY_PASS --key-pass env:KEY_PASS --out Monetra.apk aligned.apk
           fi
+      - name: Enable KVM
+        if: env.FORMAT != 'aab'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Write test script
+        if: env.FORMAT != 'aab'
+        run: |
+          cat > emu.sh <<'EOF'
+          set +e
+          adb install -r Monetra.apk
+          adb logcat -c
+          adb shell monkey -p com.monetra.app -c android.intent.category.LAUNCHER 1
+          sleep 25
+          PID=$(adb shell pidof com.monetra.app | tr -d '\r')
+          if [ -z "$PID" ]; then echo CRASHED > verdict.txt; else echo OK > verdict.txt; fi
+          echo "app running (pid, empty = crashed): $PID" > report.txt
+          echo "--- crash log ---" >> report.txt
+          adb logcat -d -b crash | head -60 >> report.txt
+          EOF
+      - name: Open the app on a test phone
+        if: env.FORMAT != 'aab'
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash emu.sh
+      - name: Check the app opened
+        if: env.FORMAT != 'aab'
+        run: |
+          echo "### App test on a test phone" >> $GITHUB_STEP_SUMMARY
+          if [ ! -f verdict.txt ]; then
+            echo "- Test phone did not start, test skipped. The app was still published." >> $GITHUB_STEP_SUMMARY
+            exit 0
+          fi
+          cat report.txt
+          if grep -q CRASHED verdict.txt; then
+            echo "- APP CRASHES WHEN IT OPENS. Not published." >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+            head -40 report.txt >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+            exit 1
+          fi
+          echo "- App opens and stays open: ok" >> $GITHUB_STEP_SUMMARY
       - name: Publish download
         env:
           GH_TOKEN: ${{ github.token }}
