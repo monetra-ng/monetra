@@ -7,7 +7,7 @@ import {CONFIG} from "./config.js";
 
 var CATS=['Phones & Gadgets','Fashion & Tailoring','Food','Home & Repairs','Beauty','Tutoring','Transport & Delivery','Other'];
 var STATES=['Abia','Adamawa','Akwa Ibom','Anambra','Bauchi','Bayelsa','Benue','Borno','Cross River','Delta','Ebonyi','Edo','Ekiti','Enugu','FCT Abuja','Gombe','Imo','Jigawa','Kaduna','Kano','Katsina','Kebbi','Kogi','Kwara','Lagos','Nasarawa','Niger','Ogun','Ondo','Osun','Oyo','Plateau','Rivers','Sokoto','Taraba','Yobe','Zamfara'];
-var APP_VER='2.0';
+var APP_VER='2.1';
 var MAX_GIGS=10;
 function svcState(l){return l.state||'Taraba'}
 function stateOpts(sel,first){return '<option value="">'+first+'</option>'+STATES.map(function(s){return '<option'+(s===sel?' selected':'')+'>'+esc(s)+'</option>'}).join('')}
@@ -57,7 +57,7 @@ var TICK='<svg viewBox="0 0 24 24" width="15" height="15" aria-label="Verified" 
 
 var app=document.getElementById('app');
 var configured=CONFIG&&CONFIG.firebase&&CONFIG.firebase.apiKey&&CONFIG.firebase.apiKey.indexOf('PASTE')<0;
-var S={view:'home',user:null,authReady:false,approved:[],loaded:false,loadErr:false,all:[],mineList:null,prof:null,profs:{},gal:{},
+var S={idok:{},vf:null,vfs:[],view:'home',user:null,authReady:false,approved:[],loaded:false,loadErr:false,all:[],mineList:null,prof:null,profs:{},gal:{},
  chats:[],msgs:[],chatId:null,chatMeta:null,ads:[],reviews:[],favs:[],reports:[],ordB:[],ordS:[],ordA:[],reqs:[],banks:null,priv:null,
  otab:'buy',ofilt:'active',pk:0,confirm:'',settings:{commission:7,whatsapp:''},q:'',cat:'All',state:'All',sort:'feat',
  flt:{min:'',max:'',days:0,r4:false,ver:false},tab:'in',err:'',svcId:null,sellerUid:null,oid:null,gid:'',G:null,delAd:null,anim:false,gridAnim:true,
@@ -203,6 +203,7 @@ if(configured){
   var fb=initializeApp(CONFIG.firebase);auth=getAuth(fb);db=getFirestore(fb);
   onSnapshot(query(collection(db,'services'),where('status','==','approved')),function(s){S.approved=rows(s);S.loaded=true;S.loadErr=false;computeStats();refresh()},function(){S.loaded=true;S.loadErr=true;refresh()});
   onSnapshot(collection(db,'ads'),function(s){S.ads=rows(s);S.ads.sort(function(a,b){return ms(a.createdAt)-ms(b.createdAt)});if(S.view==='home')renderAd();if(S.view==='admin')renderAdminLists()},function(){});
+  onSnapshot(collection(db,'idok'),function(s){var m={};s.forEach(function(d){m[d.id]=true});S.idok=m;refresh();if(S.view==='verify')render()},function(){});
   onSnapshot(doc(db,'settings','main'),function(s){if(s.exists()){S.settings=Object.assign(S.settings,s.data());if(S.view==='home')renderAd()}},function(){});
   onSnapshot(collectionGroup(db,'reviews'),function(s){S.reviews=rows(s);computeStats();refresh()},function(){});
   onSnapshot(query(collection(db,'requests'),where('status','==','open')),function(s){S.reqs=rows(s);if(S.view==='requests')render()},function(){});
@@ -210,12 +211,13 @@ if(configured){
   onAuthStateChanged(auth,function(u){
     var changed=(S.user&&S.user.uid)!==(u&&u.uid);
     S.authReady=true;S.user=u;clearSubs();
-    S.chats=[];S.all=[];S.favs=[];S.reports=[];S.ordB=[];S.ordS=[];S.ordA=[];
+    S.chats=[];S.all=[];S.favs=[];S.reports=[];S.ordB=[];S.ordS=[];S.ordA=[];S.vf=null;S.vfs=[];
     if(changed)resetUi();
     if(u&&isAdmin()){
       sub('all',collection(db,'services'),function(s){S.all=rows(s);S.mineList=S.all.filter(function(x){return owner(x)===u.uid});computeStats();refresh()});
       sub('reports',collection(db,'reports'),function(s){S.reports=rows(s);S.reports.sort(function(a,b){return ms(b.at)-ms(a.at)});if(S.view==='admin')renderAdminLists()});
       sub('ordA',collection(db,'orders'),function(s){S.ordA=rows(s);ordChanged()});
+      sub('vfs',collection(db,'verifications'),function(s){S.vfs=rows(s);if(S.view==='admin')renderVerifList()},function(){});
     }else if(u){
       sub('mine',query(collection(db,'services'),where('ownerUid','==',u.uid)),function(s){S.mineList=rows(s);if(S.view==='mygigs'||S.view==='account'||S.view==='service')render()},function(){S.mineList=[]});
     }
@@ -228,6 +230,7 @@ if(configured){
       sub('ordS',query(collection(db,'orders'),where('providerUid','==',u.uid)),function(s){S.ordS=rows(s);ordChanged()});
       sub('priv',doc(db,'private',u.uid),function(s){S.priv=s.exists()?s.data():null;if(S.view==='payout')render()},function(){});
       sub('chats',query(collection(db,'chats'),where('participants','array-contains',u.uid)),function(s){S.chats=rows(s);S.chats.sort(function(a,b){return ms(b.updatedAt)-ms(a.updatedAt)});if(S.view==='inbox')render();paintNav()});
+      sub('vf',doc(db,'verifications',u.uid),function(s){S.vf=s.exists()?s.data():null;if(S.view==='verify'||S.view==='account')render()},function(){});
       sub('favs',doc(db,'users',u.uid),function(s){S.favs=(s.exists()&&s.data().favs)||[];refreshHearts()});
     }else{S.profMade=false}
     if(u&&S.view==='auth'){S.view='home';S.anim=true;S.hist=[]}
@@ -236,7 +239,7 @@ if(configured){
     if(u)checkPayReturn();
   });
 }
-var AUTHV=['mygigs','gig','inbox','chat','saved','pass','orders','order','newreq','payout','profedit'];
+var AUTHV=['verify','mygigs','gig','inbox','chat','saved','pass','orders','order','newreq','payout','profedit'];
 window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();S.installEvt=e;if(S.view==='account')render()});
 
 /* ---------- navigation (with a real back stack) ---------- */
@@ -289,7 +292,7 @@ function navbar(){
   items.push(b('orders','bag','Orders',v==='orders'||v==='order',oc));
   items.push(b('inbox','chat','Chats',v==='inbox'||v==='chat',n));
   if(isAdmin())items.push(b('admin','admin','Admin',v==='admin'));
-  items.push(b('account','user','Account',['account','mygigs','gig','profedit','about','privacy','terms','refunds','cookies','auth','pass','saved','payout','faq'].indexOf(v)>-1));
+  items.push(b('account','user','Account',['account','mygigs','gig','profedit','about','privacy','terms','refunds','cookies','auth','pass','saved','payout','faq','verify'].indexOf(v)>-1));
   return '<nav class="navbar" aria-label="Main">'+items.join('')+'</nav>';
 }
 
@@ -301,7 +304,7 @@ function render(){
   if(S.view==='service'&&!S.svcId)S.view='home';
   if(S.view==='seller'&&!S.sellerUid)S.view='home';
   var v=S.view,y=window.scrollY,keep=!S.anim,h='<div class="wrap'+(S.anim?' enter':'')+'">';S.anim=false;
-  var V={home:homeView,service:serviceView,seller:sellerView,auth:authView,mygigs:myGigsView,gig:gigView,inbox:inboxView,chat:chatView,saved:savedView,account:accountView,profedit:profEditView,about:aboutView,privacy:privacyView,terms:termsView,refunds:refundsView,cookies:cookiesView,pass:passView,faq:faqView,orders:ordersView,order:orderView,payout:payoutView,requests:requestsView,newreq:newReqView,admin:adminView};
+  var V={home:homeView,service:serviceView,seller:sellerView,auth:authView,mygigs:myGigsView,gig:gigView,inbox:inboxView,chat:chatView,saved:savedView,account:accountView,profedit:profEditView,about:aboutView,privacy:privacyView,terms:termsView,refunds:refundsView,cookies:cookiesView,pass:passView,faq:faqView,orders:ordersView,order:orderView,payout:payoutView,requests:requestsView,newreq:newReqView,admin:adminView,verify:verifyView};
   h+=(V[v]||homeView)();
   app.innerHTML=h+'</div>'+navbar();
   document.body.classList.toggle('inchat',v==='chat');
@@ -350,15 +353,14 @@ function homeStats(){
 }
 function homeView(){
   var ao='<option value="All">All Nigeria</option>'+STATES.map(function(a){return '<option'+(S.state===a?' selected':'')+'>'+esc(a)+'</option>'}).join('');
-  var so=[['feat','Featured first'],['top','Top rated'],['new','Newest'],['price','Lowest price']].map(function(x){return '<option value="'+x[0]+'"'+(S.sort===x[0]?' selected':'')+'>'+x[1]+'</option>'}).join('');
-  var fc=fltCount(),first=S.user?String(myName()).split(' ')[0]:'',st=homeStats();
-  var tk=CATS.map(function(c){return '<span>'+CATEMO[c]+' '+esc(c)+'</span>'}).join('');
-  return '<header class="hero"><span class="fl f1" aria-hidden="true">🛵</span><span class="fl f2" aria-hidden="true">✂️</span><span class="fl f3" aria-hidden="true">📱</span>'+
-   '<div class="brandrow"><span class="logo">M</span><b>Monetra</b></div><div class="hi">'+greet()+(first?', '+esc(first):'')+' 👋</div><h1>Find services across Nigeria.</h1><p>Tailors, repairers, tutors, riders and more. Compare packages, read reviews, then order.</p>'+
-   '<div class="heroact"><button class="btn pop" data-go="gig" data-new="1" type="button">Start selling</button><span class="sticker">Free to join</span></div>'+
-   (st.n?'<div class="hstats"><div class="hs"><b data-count="'+st.n+'" data-k="svc">'+st.n+'</b><small>services</small></div><div class="hs"><b data-count="'+st.s+'" data-k="sel">'+st.s+'</b><small>sellers</small></div><div class="hs"><b data-count="'+st.r+'" data-k="rev">'+st.r+'</b><small>reviews</small></div></div>':'')+'</header>'+
-   '<div class="ticker" aria-hidden="true"><div class="tk">'+tk+tk+'</div></div>'+
-   '<div class="search"><span class="si">'+svg(IC.find,18)+'</span><input id="q" type="search" placeholder="Search: tailor, phone repair, delivery..." aria-label="Search services" autocomplete="off" value="'+esc(S.q)+'"></div>'+
+  var so=[['feat','Featured'],['top','Top rated'],['new','Newest'],['price','Lowest price']].map(function(x){return '<option value="'+x[0]+'"'+(S.sort===x[0]?' selected':'')+'>'+x[1]+'</option>'}).join('');
+  var fc=fltCount(),first=S.user?String(myName()).split(' ')[0]:'';
+  var pop=['Phones & Gadgets','Fashion & Tailoring','Food'].map(function(c){return '<button type="button" class="hp" data-cat="'+esc(c)+'">'+esc(CATSHORT[c])+'</button>'}).join('');
+  return '<div class="tbar"><span class="wm"><span class="lg" aria-hidden="true">M</span>Monetra</span><div class="tact"><button class="tb" type="button" data-go="saved" aria-label="Saved services">'+svg(IC.saved,22)+'</button><button class="tsell" type="button" data-go="gig" data-new="1">Start selling</button></div></div>'+
+   '<header class="hero"><div class="hi">'+greet()+(first?', '+esc(first):'')+'</div><h1>Find the right service, right here in Nigeria</h1><p>Tailors, repairers, tutors, riders and more. Compare packages, read reviews, then order.</p>'+
+   '<div class="search"><span class="si">'+svg(IC.find,18)+'</span><input id="q" type="search" placeholder="What service do you need?" aria-label="Search services" autocomplete="off" value="'+esc(S.q)+'"></div>'+
+   '<div class="popr"><span>Popular:</span>'+pop+'</div></header>'+
+   '<ul class="trust"><li><span class="ti2">'+svg(IC.check,18)+'</span><div><b>Free to join</b><small>No sign-up fee</small></div></li><li><span class="ti2">'+svg(IC.chat,18)+'</span><div><b>Chat first</b><small>Ask before you order</small></div></li><li><span class="ti2">'+svg(IC.star,18)+'</span><div><b>Real reviews</b><small>One per finished order</small></div></li></ul>'+
    '<div class="cats" id="chips" role="group" aria-label="Categories"></div>'+
    '<div class="filters"><select id="f_state" aria-label="State">'+ao+'</select><select id="f_sort" aria-label="Sort">'+so+'</select><button class="fbtn'+(fc?' on':'')+'" id="fltBtn" type="button">'+svg(IC.filter,16)+'Filters'+(fc?' · '+fc:'')+'</button></div>'+
    '<div id="ad"></div><div id="rows"></div><div class="count" id="count" aria-live="polite"></div><div class="grid" id="grid"></div>'+
@@ -392,7 +394,7 @@ function listFiltered(src){
     if(mx&&(x.price||0)>mx)return false;
     if(f.days){var d=minDays(x);if(!d||d>f.days)return false}
     if(f.r4){var r=rstat(x.id);if(!r.n||r.avg<4)return false}
-    if(f.ver&&!x.verified)return false;
+    if(f.ver&&!isVer(x))return false;
     if(!t)return true;
     return (x.title+' '+x.desc+' '+x.area+' '+svcState(x)+' '+x.cat+' '+x.name).toLowerCase().indexOf(t)>-1;
   });
@@ -402,16 +404,16 @@ function listFiltered(src){
     if(s==='top')return (rb.avg-ra.avg)||(rb.n-ra.n);
     if(s==='new')return ms(b.createdAt)-ms(a.createdAt);
     if(s==='price')return (a.price||1e12)-(b.price||1e12);
-    return ((b.featured?1:0)-(a.featured?1:0))||((levelOf(owner(b)))-(levelOf(owner(a))))||((b.verified?1:0)-(a.verified?1:0))||(rb.avg-ra.avg)||(ms(b.createdAt)-ms(a.createdAt));
+    return ((b.featured?1:0)-(a.featured?1:0))||((levelOf(owner(b)))-(levelOf(owner(a))))||((isVer(b)?1:0)-(isVer(a)?1:0))||(rb.avg-ra.avg)||(ms(b.createdAt)-ms(a.createdAt));
   });
   return l;
 }
 function cardHtml(l,i){
   var r=rstat(l.id),fav=S.favs.indexOf(l.id)>-1,ow=owner(l),lv=levelOf(ow),img=l.thumb||l.photo;
-  var media=img?'<img src="'+esc(img)+'" alt="Photo for '+esc(l.title)+'" loading="lazy">':'<span class="ti">'+ci(l.cat,64)+'</span>';
+  var media=img?'<img src="'+esc(img)+'" alt="Photo for '+esc(l.title)+'" loading="lazy">':'<span class="ph" aria-hidden="true">'+(CATEMO[l.cat]||CATEMO.Other)+'</span>';
   return '<article class="card'+(i>=0?' rise':'')+'"'+(i>=0?' style="--i:'+Math.min(i,8)+'"':'')+' data-svc="'+esc(l.id)+'" tabindex="0" role="button" aria-label="'+esc(l.title)+'">'+
    '<div class="tile" style="background:'+tileColor(l.cat)+'">'+(l.featured?'<span class="badge">Featured</span>':'')+'<button class="heart'+(fav?' on':'')+'" type="button" data-fav="'+esc(l.id)+'" aria-label="Save this service">'+heartSvg(fav)+'</button>'+media+'</div>'+
-   '<div class="cbody"><button class="sl" type="button" data-seller="'+esc(ow)+'"><span class="av" style="'+avStyle(l.name)+'">'+esc(initials(l.name))+'</span><span class="sln">'+esc(l.name)+'</span>'+(l.verified?'<span class="vf">'+TICK+'</span>':'')+(lv?'<span class="lv lv'+lv+'">'+LV[lv]+'</span>':'')+'</button>'+
+   '<div class="cbody"><button class="sl" type="button" data-seller="'+esc(ow)+'"><span class="av" style="'+avStyle(l.name)+'">'+esc(initials(l.name))+'</span><span class="sln">'+esc(l.name)+'</span>'+(isVer(l)?'<span class="vf">'+TICK+'</span>':'')+(lv?'<span class="lv lv'+lv+'">'+LV[lv]+'</span>':'')+'</button>'+
    '<h3>'+esc(l.title)+'</h3><div class="meta">'+ratingHtml(r)+' · '+esc(l.area?l.area+', ':'')+esc(svcState(l))+'</div><div class="price">'+(l.price?'From '+naira(l.price):'Ask price')+'</div></div></article>';
 }
 function hrow(title,sub,body){return '<section class="hsec"><div class="hh"><h2>'+title+'</h2>'+(sub?'<small>'+sub+'</small>':'')+'</div><div class="hr">'+body+'</div></section>'}
@@ -420,15 +422,15 @@ function renderRows(){
   var filt=S.q.trim()||S.cat!=='All'||S.state!=='All'||fltCount();
   var src=S.approved.filter(function(x){return !x.paused});
   if(!S.loaded||filt||src.length<4){el.innerHTML='';return}
-  function score(l){var r=rstat(l.id);return (l.featured?5:0)+(l.verified?1:0)+r.avg*1.2+Math.min(r.n,10)*.4+levelOf(owner(l))}
+  function score(l){var r=rstat(l.id);return (l.featured?5:0)+(isVer(l)?1:0)+r.avg*1.2+Math.min(r.n,10)*.4+levelOf(owner(l))}
   var trend=src.slice().sort(function(a,b){return score(b)-score(a)}).slice(0,6),ids={};
   trend.forEach(function(l){ids[l.id]=1});
   var fresh=src.filter(function(l){return !ids[l.id]}).sort(function(a,b){return ms(b.createdAt)-ms(a.createdAt)}).slice(0,6);
   var seen={},sel=[];
   src.slice().sort(function(a,b){return score(b)-score(a)}).forEach(function(l){var u=owner(l);if(!seen[u]){seen[u]=1;sel.push(l)}});
-  var h=hrow('🔥 Top picks','Featured and well reviewed',trend.map(function(l){return cardHtml(l,-1)}).join(''));
-  if(fresh.length>=2)h+=hrow('✨ Just added','Fresh gigs',fresh.map(function(l){return cardHtml(l,-1)}).join(''));
-  if(sel.length>=3)h+=hrow('🏅 Sellers to know','Tap to visit',sel.slice(0,8).map(function(l){
+  var h=hrow('Top picks','Featured and well reviewed',trend.map(function(l){return cardHtml(l,-1)}).join(''));
+  if(fresh.length>=2)h+=hrow('Just added','New on Monetra',fresh.map(function(l){return cardHtml(l,-1)}).join(''));
+  if(sel.length>=3)h+=hrow('Sellers to know','Tap to visit',sel.slice(0,8).map(function(l){
     var u=owner(l),p=profOf(u),ss=sstat(u),lv=levelOf(u);
     return '<button type="button" class="sc" data-seller="'+esc(u)+'"><span class="avatar" style="'+avStyle(l.name)+'">'+(p&&p.photo?'<img src="'+esc(p.photo)+'" alt="Photo of '+esc(l.name)+'">':esc(initials(l.name)))+'</span><b>'+esc(l.name)+'</b><small>'+(ss.n?'★ '+ss.avg.toFixed(1)+' ('+ss.n+')':'New seller')+'</small>'+(lv?'<span class="lv lv'+lv+'">'+LV[lv]+'</span>':'')+'</button>'}).join(''));
   el.innerHTML=h;
@@ -439,7 +441,7 @@ function renderGrid(){
   if(S.loadErr&&!S.approved.length){g.innerHTML=emptyBox('📡','Could not load services','Check your data connection and refresh.');cnt.textContent='';return}
   var list=listFiltered(S.approved),filt=S.q.trim()||S.cat!=='All'||S.state!=='All'||fltCount();
   renderRows();countUp();
-  cnt.innerHTML='<b>'+(filt?'🔎 Results':'🛍️ All services')+'</b> <span>'+list.length+(list.length===1?' service':' services')+(filt?' found':' available')+'</span>';
+  cnt.innerHTML='<b>'+(filt?'Results':'All services')+'</b> <span>'+list.length+(list.length===1?' service':' services')+(filt?' found':' available')+'</span>';
   if(!list.length){g.innerHTML=S.approved.length?emptyBox('🔎','Nothing found','Try a shorter word, another state or clear the filters.'):emptyBox('🚀','No services yet','Be the first. It is free to join.','Start selling','gig');return}
   var anim=S.gridAnim;S.gridAnim=false;
   g.innerHTML=list.map(function(l,i){return cardHtml(l,anim?i:-1)}).join('');
@@ -507,9 +509,9 @@ function serviceView(){
   var banner=l.status!=='approved'||l.paused?'<div class="banner">'+(l.status==='pending'?'This gig is waiting for approval. Only you and the admin can see it.':l.status==='removed'?'This gig was removed.':'This gig is paused. Customers cannot see it.')+'</div>':'';
   return backBtn()+banner+'<div id="galwrap"></div>'+
    '<h1 class="dtitle">'+esc(l.title)+'</h1>'+
-   '<button class="sl big" type="button" data-seller="'+esc(ow)+'">'+avatarHtml(l.name,(profOf(ow)||{}).photo,'sm')+'<span class="sln">'+esc(l.name)+'</span>'+(l.verified?'<span class="vf">'+TICK+'</span>':'')+lvBadge(ow)+'</button>'+
+   '<button class="sl big" type="button" data-seller="'+esc(ow)+'">'+avatarHtml(l.name,(profOf(ow)||{}).photo,'sm')+'<span class="sln">'+esc(l.name)+'</span>'+(isVer(l)?'<span class="vf">'+TICK+'</span>':'')+lvBadge(ow)+'</button>'+
    '<div class="meta" style="margin:4px 0 8px">'+ratingHtml(r)+' · '+svg(IC.pin,13)+' '+esc(l.area?l.area+', ':'')+esc(svcState(l))+'</div>'+
-   '<div class="tags"><span class="pill">'+esc(l.cat)+'</span>'+(l.verified?'<span class="pill ok">Verified</span>':'')+(l.featured?'<span class="pill">Featured</span>':'')+'</div>'+
+   '<div class="tags"><span class="pill">'+esc(l.cat)+'</span>'+(isVer(l)?'<span class="pill ok">Verified</span>':'')+(l.featured?'<span class="pill">Featured</span>':'')+'</div>'+
    '<div id="pkg"></div>'+
    '<div class="actions">'+(mine?'':'<button class="btn wa" type="button" data-chat="'+esc(ow)+'" data-title="'+esc(l.title)+'" data-pname="'+esc(l.name)+'">Contact seller</button>')+
    '<button class="btn ghost" type="button" id="dfavBtn" data-fav="'+esc(l.id)+'"><span id="dfav">'+heartSvg(fav)+(fav?'Saved':'Save')+'</span></button>'+
@@ -523,7 +525,7 @@ function serviceView(){
 function paintGallery(){
   var l=findSvc(S.svcId),w=document.getElementById('galwrap');if(!l||!w)return;
   var g=S.gal[l.id],one=l.thumb||l.photo,imgs=g&&g.length?g:(one?[one]:[]);
-  if(!imgs.length){w.innerHTML='<div class="dhero" style="background:'+tileColor(l.cat)+'"><span class="ti big">'+ci(l.cat,96)+'</span></div>';return}
+  if(!imgs.length){w.innerHTML='<div class="dhero" style="background:'+tileColor(l.cat)+'"><span class="ph big" aria-hidden="true">'+(CATEMO[l.cat]||CATEMO.Other)+'</span></div>';return}
   w.innerHTML='<div class="gal" id="gal">'+imgs.map(function(u,i){return '<img src="'+esc(u)+'" alt="'+esc(l.title)+', photo '+(i+1)+' of '+imgs.length+'">'}).join('')+'</div>'+(imgs.length>1?'<div class="dots gd" id="gdots">'+imgs.map(function(_,i){return '<i class="'+(i===0?'on':'')+'"></i>'}).join('')+'</div>':'');
   var gal=document.getElementById('gal');
   if(imgs.length>1)gal.addEventListener('scroll',function(){var i=Math.round(gal.scrollLeft/Math.max(1,gal.clientWidth));document.querySelectorAll('#gdots i').forEach(function(d,k){d.classList.toggle('on',k===i)})});
@@ -622,7 +624,7 @@ function sellerView(){
   var uid=S.sellerUid;getProfile(uid);
   var p=profOf(uid)||{},gigs=S.approved.filter(function(x){return owner(x)===uid&&!x.paused});
   var name=p.name||(gigs[0]&&gigs[0].name)||'Seller',s=sstat(uid),mine=!!S.user&&S.user.uid===uid;
-  var verified=gigs.some(function(x){return x.verified});
+  var verified=uVer(uid)||gigs.some(function(x){return x.verified});
   var revs=S.reviews.filter(function(r){return (r.sellerUid||OWN[r.serviceId])===uid}).sort(function(a,b){return ms(b.at)-ms(a.at)}).slice(0,12);
   var loc=(p.city?p.city+', ':'')+(p.state||'');
   return backBtn()+'<div class="panel" style="margin-top:8px"><div class="prof">'+avatarHtml(name,p.photo,'xl')+'<div><h1 class="dtitle" style="margin:0">'+esc(name)+(verified?' <span class="vf">'+TICK+'</span>':'')+'</h1>'+lvBadge(uid)+'</div></div>'+
@@ -657,6 +659,7 @@ function accountView(){
   return '<h2 class="ptitle">Account</h2><div class="panel acch">'+head+(S.editName?'':'<div class="actions"><button class="btn small" type="button" data-seller="'+esc(S.user.uid)+'">View my profile</button><button class="btn ghost small" type="button" data-go="profedit">Edit profile</button></div>')+'</div>'+
    li('svc','My gigs',S.mineList===null?'Loading...':(gigs.length?gigs.length+(gigs.length===1?' gig':' gigs')+' · '+live+' live':'Sell your skills. Free to list'),'data-go="mygigs"')+
    li('bag','My orders','Orders you bought and sold','data-go="orders" data-root="1"')+
+   (isAdmin()?'':li('check',vfStatus()==='ok'?'Verified':'Get verified',vfLabel(),'data-go="verify"'))+
    (gigs.length&&payOn()?li('doc','Payout account',S.priv?('Paid to '+esc(S.priv.accountName)+' ending '+esc(S.priv.last4)):'Add your bank to get paid in the app','data-go="payout"'):'')+
    li('saved','Saved services',S.favs.length+' saved','data-go="saved"')+
    li('lock','Change password','Use your current password','data-go="pass"')+
@@ -700,6 +703,7 @@ function faqView(){
    ['What does Monetra charge?',feeLine()+' Buyers pay no extra fee. See the Terms for details.'],
    ['How do I start selling?','Go to Account, tap My gigs and create a gig with up to 3 packages and 3 photos. It is free to list. We check it, then it goes live. You can have many gigs. '+feeLine()],
    ['How do I get paid?',payOn()?'Add your bank in Account, Payout account. Customers who pay in the app are paid straight to your bank. Monetra keeps its agreed percentage.':'Customers pay you directly, in cash or by bank transfer. When a job is completed, Monetra’s '+commissionPct()+'% fee is owed on the order price. Your Orders page shows the total.'],
+   ['How do I get the Verified tick?','Go to Account, then Get verified. Send a photo of your ID and a selfie holding it. We check them, then delete the photos. The tick shows that we checked your ID. It does not guarantee the quality of your work.'],
    ['What are seller levels?','Level 1, Level 2 and Top Rated come from good reviews on completed orders. Deliver on time and be polite to level up.'],
    ['Someone is cheating or lying.','Open their gig or the order and tap Report. Never send money to someone you do not trust.'],
    ['How do I delete my account and data?','Go to Account, then Delete account at the bottom. It removes your login, profile, gigs, saved items and your reviews. Read the Privacy policy to see what may stay.']];
@@ -746,6 +750,8 @@ function openDelete(){
       try{await deleteDoc(doc(db,'users',uid))}catch(x){}
       try{await deleteDoc(doc(db,'private',uid))}catch(x){}
       try{await deleteDoc(doc(db,'consents',uid))}catch(x){}
+      try{await deleteDoc(doc(db,'verifications',uid))}catch(x){}
+      try{await deleteDoc(doc(db,'idok',uid))}catch(x){}
       try{await deleteDoc(doc(db,'profiles',uid))}catch(x){}
       await deleteUser(auth.currentUser);
       closeSheet();go('home',{root:true});toast('Your account was deleted.');
@@ -882,6 +888,81 @@ function deleteGig(id){
   confirmSheet('Delete this gig?','"'+g.title+'" will be removed for good. Orders you already have stay in your Orders list.','Delete gig',async function(){
     try{try{await deleteDoc(doc(db,'services',id,'media','gallery'))}catch(x){}await deleteDoc(doc(db,'services',id));toast('Gig deleted.')}
     catch(x){toast('Could not delete the gig.')}
+  });
+}
+/* ---------- seller ID check (Verified tick) ---------- */
+var IDTYPES=['NIN slip or card','Voter card','Driver licence','International passport'];
+var VF={id:'',selfie:'',name:'',type:''};
+var VF_REJECT=['Photo is not clear','Name does not match your account','ID type not accepted','Selfie does not match the ID','Other problem'];
+function uVer(uid){return !!(S.idok&&S.idok[uid])}
+function isVer(l){return !!(l&&(l.verified||uVer(owner(l))))}
+function vfStatus(){if(S.user&&uVer(S.user.uid))return 'ok';return (S.vf&&S.vf.status)||'none'}
+function vfLabel(){var s=vfStatus();return s==='ok'?'You are verified':(s==='pending'?'Under review':(s==='rejected'?'Not approved. Tap to try again':'Show buyers that you are real'))}
+function vfPrev(k){return VF[k]?'<img src="'+esc(VF[k])+'" alt="'+(k==='id'?'Your ID photo':'Your selfie')+'">':'<span>No photo yet</span>'}
+function verifyView(){
+  var st=vfStatus(),v=S.vf||{},head=backBtn('Account')+'<h2 class="ptitle">Get verified</h2>';
+  if(st==='ok')return head+'<div class="panel vfp"><div class="vfbig">'+TICK+'</div><h2>You are verified</h2><p class="note">The Verified tick now shows on your gigs and your profile. It means the Monetra team checked your ID. It is not a promise about the quality of your work.</p><div class="actions"><button class="btn" type="button" data-go="mygigs">My gigs</button></div></div>';
+  if(st==='pending')return head+'<div class="panel vfp"><h2>We are checking your photos</h2><p class="note">This usually takes 1 to 2 days. The tick will show on your account when it is done. You do not need to do anything.</p></div>';
+  var nm=VF.name||v.name||'',ty=VF.type||v.idType||IDTYPES[0];
+  return head+(st==='rejected'?'<div class="banner bad">We could not approve your last try'+(v.note?': '+esc(v.note):'')+'. Please try again with clearer photos.</div>':'')+
+   '<div class="panel vfp"><h2>Why get verified?</h2><p class="note">A Verified tick shows buyers that Monetra checked who you are. Verified sellers also show higher in the list. It is free.</p>'+
+   '<p class="note"><b>Your privacy:</b> we ask for two photos and the name on your ID. We do not ask for your ID number. Only the Monetra admin can see the photos, and they are deleted after the check. We keep only your name, ID type and the result.</p></div>'+
+   '<div class="panel"><div class="form"><label class="full">Full name as written on your ID<input id="vf_name" maxlength="60" autocomplete="name" value="'+esc(nm)+'"></label>'+
+   '<label class="full">ID type<select id="vf_type" aria-label="ID type">'+IDTYPES.map(function(x){return '<option'+(x===ty?' selected':'')+'>'+esc(x)+'</option>'}).join('')+'</select></label>'+
+   '<div class="full"><b>1. Photo of your ID</b><div class="photoprev vfpv" id="vf_idp">'+vfPrev('id')+'</div><label class="vfl">'+(VF.id?'Change photo':'Take or choose a photo')+'<input id="vf_id" type="file" accept="image/*"></label></div>'+
+   '<div class="full"><b>2. Selfie holding your ID</b><div class="photoprev vfpv" id="vf_sp">'+vfPrev('selfie')+'</div><label class="vfl">'+(VF.selfie?'Change photo':'Take or choose a photo')+'<input id="vf_selfie" type="file" accept="image/*"></label></div>'+
+   '<label class="full check consent"><input id="vf_ok" type="checkbox"> <span>I agree that Monetra may look at these photos to check who I am. They are deleted after the check. See the <button class="linkbtn" type="button" data-legal="privacy">Privacy policy</button>.</span></label>'+
+   '<div class="full err" id="err" role="alert">'+esc(S.err)+'</div><div class="full"><button class="btn" id="vfGo" type="button">Send for checking</button></div></div></div>';
+}
+async function submitVerify(t){
+  var nm=(document.getElementById('vf_name').value||'').trim(),ty=document.getElementById('vf_type').value,ok=document.getElementById('vf_ok').checked;
+  VF.name=nm;VF.type=ty;
+  if(nm.length<3){setErr('Write your full name as it is on your ID.');return}
+  if(!VF.id){setErr('Add a clear photo of your ID.');return}
+  if(!VF.selfie){setErr('Add a selfie where you hold your ID.');return}
+  if(!ok){setErr('Tick the box to agree.');return}
+  t.disabled=true;setErr('');
+  try{
+    await setDoc(doc(db,'verifications',S.user.uid),{name:nm,idType:ty,idPhoto:VF.id,selfie:VF.selfie,status:'pending',at:serverTimestamp(),consent:true});
+    VF={id:'',selfie:'',name:'',type:''};toast('Sent. We will check it soon.');
+  }catch(x){setErr('Could not send. Check your connection and try again.');t.disabled=false}
+}
+function vfPhoto(k,file){
+  if(!file)return;
+  resize(file,1000,140000).then(function(d){
+    VF[k]=d;
+    var nm=document.getElementById('vf_name'),ty=document.getElementById('vf_type');if(nm)VF.name=nm.value;if(ty)VF.type=ty.value;
+    if(S.view==='verify')render();
+  }).catch(function(){toast('Could not read that photo.')});
+}
+/* admin: list of checks waiting */
+function renderVerifList(){
+  var el=document.getElementById('adm_vf');if(!el)return;
+  var p=(S.vfs||[]).filter(function(x){return x.status==='pending'});
+  if(!p.length){el.innerHTML='<div class="empty">No ID checks waiting.</div>';return}
+  el.innerHTML=p.map(function(x){
+    getProfile(x.id);var pr=S.profs[x.id]||{};
+    return '<div class="vfc"><div class="nm"><b>'+esc(x.name)+'</b><br><small>'+esc(x.idType||'')+' · Monetra name: '+esc(pr.name||'...')+(x.at?' · '+esc(dateStr(x.at)):'')+'</small></div>'+
+      '<div class="vfimgs"><img data-zoom tabindex="0" role="button" src="'+esc(x.idPhoto)+'" alt="ID photo of '+esc(x.name)+'"><img data-zoom tabindex="0" role="button" src="'+esc(x.selfie)+'" alt="Selfie of '+esc(x.name)+'"></div>'+
+      '<div class="acts"><button class="btn small" type="button" data-vf="ok" data-id="'+esc(x.id)+'">Approve</button><button class="btn danger small" type="button" data-vf="no" data-id="'+esc(x.id)+'">Reject</button></div></div>';
+  }).join('');
+}
+async function vfApprove(uid,t){
+  if(t)t.disabled=true;
+  try{
+    await setDoc(doc(db,'idok',uid),{at:serverTimestamp()});
+    await updateDoc(doc(db,'verifications',uid),{status:'approved',idPhoto:'',selfie:'',note:'',reviewedAt:serverTimestamp()});
+    toast('Approved. Photos deleted.');
+  }catch(x){toast('Could not approve. Try again.');if(t)t.disabled=false}
+}
+function vfReject(uid){
+  sheet('<div class="sh-t">Why not approved?</div><div class="chips" id="vr_r" style="flex-wrap:wrap;padding:0 6px 6px">'+VF_REJECT.map(function(x,i){return '<button type="button" class="chip" data-vr="'+i+'" aria-pressed="'+(i===0)+'">'+esc(x)+'</button>'}).join('')+'</div><button class="btn danger" type="button" id="vrGo">Reject and delete photos</button><div class="err" id="serr" role="alert"></div>',async function(e,ov){
+    var b=e.target.closest('[data-vr]');
+    if(b){ov.querySelectorAll('[data-vr]').forEach(function(z){z.setAttribute('aria-pressed',String(z===b))});return}
+    if(!e.target.closest('#vrGo'))return;
+    var sel=ov.querySelector('[data-vr][aria-pressed="true"]'),why=VF_REJECT[sel?Number(sel.dataset.vr):0];
+    try{await updateDoc(doc(db,'verifications',uid),{status:'rejected',idPhoto:'',selfie:'',note:why,reviewedAt:serverTimestamp()});closeSheet();toast('Rejected. Photos deleted.')}
+    catch(x){document.getElementById('serr').textContent='Could not save. Try again.'}
   });
 }
 
@@ -1096,7 +1177,7 @@ async function sendMsg(img){
     await updateDoc(doc(db,'chats',S.chatId),{lastText:txt.slice(0,80),lastFrom:S.user.uid,updatedAt:serverTimestamp()});
   }catch(e){if(!img&&inp)inp.value=txt;toast('Message not sent. Check your connection.')}
 }
-function openZoom(src){sheet('<img class="zoomimg" src="'+esc(src)+'" alt="Enlarged photo from the chat"><button class="btn ghost" type="button" id="zClose">Close</button>',function(e){if(e.target.closest('#zClose'))closeSheet()})}
+function openZoom(src,alt){sheet('<img class="zoomimg" src="'+esc(src)+'" alt="'+esc(alt||'Enlarged photo from the chat')+'"><button class="btn ghost" type="button" id="zClose">Close</button>',function(e){if(e.target.closest('#zClose'))closeSheet()})}
 
 /* ---------- custom offer (seller to customer, from a chat) ---------- */
 function openOffer(){
@@ -1149,6 +1230,7 @@ function adminView(){
   var s=S.settings;
   return '<h2 class="ptitle">Admin</h2>'+
    '<div class="panel"><h2>Orders</h2><div class="note" id="adm_ord"></div></div>'+
+   '<div class="panel"><h2>ID checks</h2><div class="note">Compare the ID photo and the selfie with the name. Approve or reject. Photos are deleted as soon as you decide.</div><div class="rows" id="adm_vf"></div></div>'+
    '<div class="panel"><h2>Reports</h2><div class="rows" id="adm_rep"></div></div>'+
    '<div class="panel"><h2>Gigs waiting for approval</h2><div class="rows" id="adm_p"></div></div>'+
    '<div class="panel"><h2>Live gigs</h2><div class="rows" id="adm_l"></div></div>'+
@@ -1161,9 +1243,10 @@ function renderAdminLists(){
   var p=S.all.filter(function(x){return x.status==='pending'}),a=S.all.filter(function(x){return x.status==='approved'});
   var open=S.reports.filter(function(r){return r.status==='open'});
   var E=function(t){return '<div class="empty">'+t+'</div>'};
+  renderVerifList();
   var el=document.getElementById('adm_rep');if(el)el.innerHTML=open.map(function(r){return row(esc(r.serviceTitle||'Gig'),esc(r.reason)+(r.text?' · '+esc(r.text):''),'<button class="btn ghost small" type="button" data-rp="view" data-id="'+esc(r.serviceId)+'">View</button><button class="btn danger small" type="button" data-rp="remove" data-id="'+esc(r.serviceId)+'" data-rid="'+esc(r.id)+'">Remove gig</button><button class="btn ghost small" type="button" data-rp="close" data-rid="'+esc(r.id)+'">Dismiss</button>')}).join('')||E('No open reports.');
   el=document.getElementById('adm_p');if(el)el.innerHTML=p.map(function(x){return row(esc(x.title),esc(x.name)+' · '+esc(x.area)+', '+esc(svcState(x))+' · from '+naira(x.price||0),'<button class="btn ghost small" type="button" data-rp="view" data-id="'+esc(x.id)+'">View</button><button class="btn small" type="button" data-act="approve" data-id="'+esc(x.id)+'">Approve</button><button class="btn danger small" type="button" data-act="remove" data-id="'+esc(x.id)+'">Reject</button>')}).join('')||E('Nothing waiting.');
-  el=document.getElementById('adm_l');if(el)el.innerHTML=a.map(function(x){return row(esc(x.title)+(x.verified?' '+TICK:''),esc(x.name)+' · '+esc(x.area)+', '+esc(svcState(x))+(x.paused?' · paused':''),'<button class="btn ghost small" type="button" data-rp="view" data-id="'+esc(x.id)+'">View</button><button class="btn ghost small" type="button" data-act="feat" data-id="'+esc(x.id)+'">'+(x.featured?'Unfeature':'Feature')+'</button><button class="btn ghost small" type="button" data-act="verify" data-id="'+esc(x.id)+'">'+(x.verified?'Unverify':'Verify')+'</button><button class="btn danger small" type="button" data-act="remove" data-id="'+esc(x.id)+'">Remove</button>')}).join('')||E('No live gigs yet.');
+  el=document.getElementById('adm_l');if(el)el.innerHTML=a.map(function(x){return row(esc(x.title)+(isVer(x)?' '+TICK:''),esc(x.name)+' · '+esc(x.area)+', '+esc(svcState(x))+(x.paused?' · paused':''),'<button class="btn ghost small" type="button" data-rp="view" data-id="'+esc(x.id)+'">View</button><button class="btn ghost small" type="button" data-act="feat" data-id="'+esc(x.id)+'">'+(x.featured?'Unfeature':'Feature')+'</button><button class="btn ghost small" type="button" data-act="verify" data-id="'+esc(x.id)+'">'+(x.verified?'Unverify':'Verify')+'</button><button class="btn danger small" type="button" data-act="remove" data-id="'+esc(x.id)+'">Remove</button>')}).join('')||E('No live gigs yet.');
   var oa=S.ordA,od=oa.filter(function(o){return o.status==='completed'}),ov2=od.reduce(function(a,o){return a+(Number(o.price)||0)},0),of=od.filter(function(o){return !o.paid}).reduce(function(a,o){return a+Math.round((Number(o.price)||0)*(Number(o.commissionPct)||0)/100)},0),op=od.filter(function(o){return o.paid}).reduce(function(a,o){return a+Math.round((Number(o.price)||0)*(Number(o.commissionPct)||0)/100)},0);
   el=document.getElementById('adm_ord');if(el)el.innerHTML='Total orders: '+oa.length+' · Open: '+oa.filter(isActive).length+'<br>Completed: '+od.length+' · Value: '+naira(ov2)+'<br>Collected automatically (paid in app): '+naira(op)+'<br><b>Cash jobs, share owed to you: '+naira(of)+'</b>';
   var tv=0,tc=0;S.ads.forEach(function(x){tv+=x.views||0;tc+=x.clicks||0});
@@ -1200,10 +1283,11 @@ function legalBody(k){
    '<li><b>Reviews and job requests (public):</b> your rating, your comment and your name, or the job you post.</li>'+
    '<li><b>Saved services (private):</b> the list of services you tapped the heart on.</li>'+
    '<li><b>Reports (private):</b> what you tell us when you report a gig or a person.</li>'+
+   '<li><b>ID check (optional, private):</b> if you ask for a Verified tick you send a photo of your ID, a selfie holding it and the name on the ID. Only the Monetra admin can see them. We delete the photos as soon as the check is done and keep only the name, the ID type and the result. An ID photo can show your ID number, so send it only if you agree.</li>'+
    '<li><b>Your agreement:</b> a record that you agreed to the Terms and confirmed you are 18 or older, with the date and version.</li>'+
    (on?'<li><b>Payments:</b> if you set up a payout account we keep the account name, the last 4 digits and a payment code. Card and bank details are typed on Paystack. We never see or store full card numbers.</li>':'<li><b>Payments:</b> in-app payment is switched off for now. If we switch it on, we will keep only your payout account name, the last 4 digits and a payment code. Card and bank details will be typed on Paystack’s page.</li>')+
-   '</ul><p>We do <b>not</b> ask for your phone number, home address, ID number, GPS location or contacts. The app does not use your camera or microphone. When you add a photo, you choose the file yourself.</p>'+
-   '<h3>Who sees your data</h3><p>Public: your profile, your live gigs, your reviews and your job requests. Private: chats, orders, saved services and reports. We do not sell your data and we do not share it with advertisers.</p>'+
+   '</ul><p>We do <b>not</b> ask for your phone number, home address, GPS location or contacts, and we never ask you to type an ID number. The app does not use your camera or microphone by itself. When you add a photo, you choose the file yourself.</p>'+
+   '<h3>Who sees your data</h3><p>Public: your profile, your live gigs, your reviews and your job requests. Private: chats, orders, saved services, reports and ID check photos. We do not sell your data and we do not share it with advertisers.</p>'+
    '<h3>Service providers we use</h3><ul>'+
    '<li><b>Google Firebase</b> keeps the login and the database.</li>'+
    '<li><b>GitHub</b> hosts the website and the app download.</li>'+
@@ -1211,7 +1295,7 @@ function legalBody(k){
    '<li><b>WhatsApp</b> opens only if you tap a WhatsApp link.</li></ul>'+
    '<p>The app has no analytics, no advertising trackers and no social media pixels. It does not load fonts or scripts from other advertising or tracking sites.</p>'+
    '<h3>Data stored outside Nigeria</h3><p>Our providers use servers in other countries, so your data can be processed outside Nigeria. They are bound by their own security and privacy terms.</p>'+
-   '<h3>How long we keep it</h3><p>We keep your account data while your account is open. When you delete your account we remove your login, profile, gigs, saved services, payout details, your reviews and your agreement record. Messages and orders you shared with another person may stay so that person keeps their own records and can settle disputes. Your name in your chats changes to “Deleted user”. You can email us to ask for more to be removed.</p>'+
+   '<h3>How long we keep it</h3><p>We keep your account data while your account is open. When you delete your account we remove your login, profile, gigs, saved services, payout details, your reviews, your ID check record and your agreement record. Messages and orders you shared with another person may stay so that person keeps their own records and can settle disputes. Your name in your chats changes to “Deleted user”. You can email us to ask for more to be removed.</p>'+
    '<h3>Your rights</h3><p>You can ask to see your data, correct it, delete it, limit how we use it, object to its use, or take your consent back. You can edit your profile and delete your account yourself in the app (Account). For anything else, email us. We answer within 30 days. You can also complain to the Nigeria Data Protection Commission.</p>'+
    '<h3>Children</h3><p>Monetra is only for people aged 18 and over. If you think a child has an account, email us and we will delete it.</p>'+
    '<h3>Security</h3><p>Access to the database is controlled by security rules, and the app uses encrypted connections. No system is perfectly safe, so keep your password private and never share it.</p>'+
@@ -1224,7 +1308,7 @@ function legalBody(k){
    '<h3>3. Fees</h3><ul><li>Joining, browsing, chatting, posting gigs and ordering are free.</li><li>Buyers pay only the price shown on the package or offer. There is no extra buyer fee.</li><li>When a job is completed through a Monetra order, the seller owes Monetra '+c+'% of the order price. The order page shows it.</li>'+
    '<li>Optional extras, such as a Featured spot, a Verified tick or advertising, are priced and agreed with you before you pay. We never charge for them without your clear agreement.</li>'+
    (on?'<li>If you pay by card in the app, the payment company (Paystack) may charge its own processing fee. We show who pays it before you pay.</li>':'<li>In-app payment is switched off for now. Buyers and sellers settle payment directly (cash or bank transfer). If we switch it on, the payment company’s own processing fee will be shown before you pay.</li>')+'</ul>'+
-   '<h3>4. Sellers</h3><p>Describe your service truthfully. Use only photos you took or have the right to use. Do not copy pictures from the internet. Do the work you promised, on time. A Verified tick means the Monetra team has reviewed the seller. It does not guarantee the quality of the work. Levels and badges come from completed orders and reviews.</p>'+
+   '<h3>4. Sellers</h3><p>Describe your service truthfully. Use only photos you took or have the right to use. Do not copy pictures from the internet. Do the work you promised, on time. A Verified tick means the Monetra team has checked the seller’s ID. It does not guarantee the quality of the work. Levels and badges come from completed orders and reviews.</p>'+
    '<h3>5. Buyers</h3><p>Describe what you need clearly. Pay only when you are happy with the work. Use “Ask for changes” if the work is not right. Do not press “complete” until you are satisfied.</p>'+
    '<h3>6. Reviews</h3><p>Only a buyer with a completed order can leave a review. Reviews must be honest and about the work. Sellers may not review themselves, pay for reviews or ask friends to write fake ones. We remove fake, abusive or paid reviews when we find them or when someone reports them.</p>'+
    '<h3>7. Not allowed</h3><p>Scams, fake services, illegal goods or services, adult content, harassment, hate, spam, pretending to be someone else, fake reviews, copying other people’s work or photos, or trying to break or misuse the app. We can remove content, pause a gig or close an account that breaks these rules.</p>'+
@@ -1319,6 +1403,7 @@ app.addEventListener('change',function(e){
   if(id==='f_sort'){S.sort=e.target.value;renderGrid()}
   if(id==='g_file'){addGigPhotos(e.target.files);e.target.value=''}
   if(id==='m_file'){var mf=e.target.files&&e.target.files[0];e.target.value='';if(!mf)return;toast('Sending photo...');resize(mf,640,45000).then(function(d){sendMsg(d)}).catch(function(){toast('Could not read that photo.')});return}
+  if(id==='vf_id'||id==='vf_selfie'){var vf0=e.target.files&&e.target.files[0];e.target.value='';vfPhoto(id==='vf_id'?'id':'selfie',vf0);return}
   if(id==='pe_photo'){var f=e.target.files&&e.target.files[0];if(!f)return;resize(f,200,25000).then(function(d){S.ph=d;var p=document.getElementById('pe_prev');if(p)p.innerHTML='<img src="'+d+'" alt="Your photo">';toast('Photo ready')}).catch(function(){toast('Could not read that photo.')})}
 });
 function startGig(){
@@ -1328,7 +1413,7 @@ function startGig(){
 }
 app.addEventListener('click',async function(e){
   var t=e.target.closest('button,a');
-  if(!t){var zi=e.target.closest('[data-zoom]');if(zi){openZoom(zi.currentSrc||zi.src);return}var c=e.target.closest('[data-svc],[data-oview]');if(c){if(c.dataset.oview){S.oid=c.dataset.oview;go('order')}else openService(c.dataset.svc)}return}
+  if(!t){var zi=e.target.closest('[data-zoom]');if(zi){openZoom(zi.currentSrc||zi.src,zi.getAttribute('alt')||'');return}var c=e.target.closest('[data-svc],[data-oview]');if(c){if(c.dataset.oview){S.oid=c.dataset.oview;go('order')}else openService(c.dataset.svc)}return}
   var d=t.dataset,id=t.id;
   if(d.legal){openLegal(d.legal);return}
   if(d.fav){toggleFav(d.fav);return}
@@ -1371,6 +1456,9 @@ app.addEventListener('click',async function(e){
     catch(x){setErr(x.message);t.disabled=false}
     return}
   if(id==='orderBtn'){openOrder();return}
+  if(id==='vfGo'){submitVerify(t);return}
+  if(d.vf==='ok'){vfApprove(d.id,t);return}
+  if(d.vf==='no'){vfReject(d.id);return}
   if(id==='fltBtn'){openFilters();return}
   if(id==='gigGo'){saveGig(t);return}
   if(id==='peGo'){saveProfile(t);return}
@@ -1389,7 +1477,7 @@ app.addEventListener('click',async function(e){
   if(d.go){
     if(d.go==='gig'){startGig();return}
     go(d.go,d.root?{root:true}:undefined);return}
-  if(d.cat){S.cat=d.cat;renderChips();renderGrid();return}
+  if(d.cat){S.cat=d.cat;renderChips();renderGrid();if(t&&t.closest&&t.closest('.hp')){var ch=document.getElementById('chips');if(ch&&ch.scrollIntoView)ch.scrollIntoView({block:'start',behavior:'smooth'})}return}
   if(d.tab){S.tab=d.tab;S.err='';render();return}
   if(d.rvdel){try{await deleteDoc(doc(db,'services',d.sid||S.svcId,'reviews',d.rvdel));toast('Review deleted.')}catch(x){toast('Could not delete the review.')}return}
   if(d.aact){
