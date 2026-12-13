@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "550202428475",
+    "project_id": "monetraa-dc601",
+    "storage_bucket": "monetraa-dc601.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:550202428475:android:4b0145571cf0fb1551601e",
+        "android_client_info": {
+          "package_name": "com.monetra.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "550202428475-88626u0giptkssh1hdodel33598sscn2.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.monetra.app",
+            "certificate_hash": "682853c89e4b487d4a633ebdc98c2997459059d3"
+          }
+        },
+        {
+          "client_id": "550202428475-4gt9sudt252ebiteig223b2d8eqs91np.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCpIsCHNk7FQ5vrcJfRSwDF7CQB3IbQLkk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "550202428475-4gt9sudt252ebiteig223b2d8eqs91np.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
