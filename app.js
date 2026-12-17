@@ -58,7 +58,7 @@ var TICK='<svg viewBox="0 0 24 24" width="15" height="15" aria-label="Verified" 
 var app=document.getElementById('app');
 var configured=CONFIG&&CONFIG.firebase&&CONFIG.firebase.apiKey&&CONFIG.firebase.apiKey.indexOf('PASTE')<0;
 var S={idok:{},vf:null,vfs:[],view:'home',user:null,authReady:false,approved:[],loaded:false,loadErr:false,all:[],mineList:null,prof:null,profs:{},gal:{},
- chats:[],msgs:[],chatId:null,chatMeta:null,ads:[],reviews:[],favs:[],reports:[],ordB:[],ordS:[],ordA:[],reqs:[],banks:null,priv:null,
+ chats:[],msgs:[],chatId:null,chatMeta:null,ads:[],reviews:[],favs:[],reports:[],ordB:[],ordS:[],ordA:[],reqs:[],cards:[],mycards:[],cardsA:[],cside:'sell',cbrand:'All',cpside:'buy',banks:null,priv:null,
  otab:'buy',ofilt:'active',pk:0,confirm:'',settings:{commission:7,whatsapp:''},q:'',cat:'All',state:'All',sort:'feat',
  flt:{min:'',max:'',days:0,r4:false,ver:false},tab:'in',err:'',svcId:null,sellerUid:null,oid:null,gid:'',G:null,delAd:null,anim:false,gridAnim:true,
  editName:false,installEvt:null,hist:[],ph:''};
@@ -207,18 +207,20 @@ if(configured){
   onSnapshot(doc(db,'settings','main'),function(s){if(s.exists()){S.settings=Object.assign(S.settings,s.data());if(S.view==='home')renderAd()}},function(){});
   onSnapshot(collectionGroup(db,'reviews'),function(s){S.reviews=rows(s);computeStats();refresh()},function(){});
   onSnapshot(query(collection(db,'requests'),where('status','==','open')),function(s){S.reqs=rows(s);if(S.view==='requests')render()},function(){});
+  onSnapshot(query(collection(db,'cards'),where('status','==','open')),function(s){S.cards=rows(s);if(S.view==='cards')render()},function(){});
   if(payOn()){api('/config').then(function(j){S.payMode=j.mode;if(S.view==='orders'||S.view==='order')render()}).catch(function(){})}
   onAuthStateChanged(auth,function(u){
     var changed=(S.user&&S.user.uid)!==(u&&u.uid);
     S.authReady=true;S.user=u;clearSubs();
     if(!u)PUSH.uid='';
-    S.chats=[];S.all=[];S.favs=[];S.reports=[];S.ordB=[];S.ordS=[];S.ordA=[];S.vf=null;S.vfs=[];
+    S.chats=[];S.all=[];S.favs=[];S.reports=[];S.mycards=[];S.cardsA=[];S.ordB=[];S.ordS=[];S.ordA=[];S.vf=null;S.vfs=[];
     if(changed)resetUi();
     if(u&&isAdmin()){
       sub('all',collection(db,'services'),function(s){S.all=rows(s);S.mineList=S.all.filter(function(x){return owner(x)===u.uid});computeStats();refresh()});
       sub('reports',collection(db,'reports'),function(s){S.reports=rows(s);S.reports.sort(function(a,b){return ms(b.at)-ms(a.at)});if(S.view==='admin')renderAdminLists()});
       sub('ordA',collection(db,'orders'),function(s){S.ordA=rows(s);ordChanged()});
       sub('vfs',collection(db,'verifications'),function(s){S.vfs=rows(s);if(S.view==='admin')renderVerifList()},function(){});
+      sub('cardsA',collection(db,'cards'),function(s){S.cardsA=rows(s);if(S.view==='admin')renderAdminLists()},function(){});
     }else if(u){
       sub('mine',query(collection(db,'services'),where('ownerUid','==',u.uid)),function(s){S.mineList=rows(s);if(S.view==='mygigs'||S.view==='account'||S.view==='service')render()},function(){S.mineList=[]});
     }
@@ -229,6 +231,7 @@ if(configured){
       },function(){});
       sub('ordB',query(collection(db,'orders'),where('buyerUid','==',u.uid)),function(s){S.ordB=rows(s);ordChanged()});
       sub('ordS',query(collection(db,'orders'),where('providerUid','==',u.uid)),function(s){S.ordS=rows(s);ordChanged()});
+      sub('mycards',query(collection(db,'cards'),where('ownerUid','==',u.uid)),function(s){S.mycards=rows(s);if(S.view==='cards')render()},function(){S.mycards=[]});
       sub('priv',doc(db,'private',u.uid),function(s){S.priv=s.exists()?s.data():null;if(S.view==='payout')render()},function(){});
       sub('chats',query(collection(db,'chats'),where('participants','array-contains',u.uid)),function(s){S.chats=rows(s);S.chats.sort(function(a,b){return ms(b.updatedAt)-ms(a.updatedAt)});if(S.view==='inbox')render();paintNav()});
       sub('vf',doc(db,'verifications',u.uid),function(s){S.vf=s.exists()?s.data():null;if(S.view==='verify'||S.view==='account')render()},function(){});
@@ -240,7 +243,7 @@ if(configured){
     if(u){checkPayReturn();checkConsent(u);initPush(u)}
   });
 }
-var AUTHV=['verify','mygigs','gig','inbox','chat','saved','pass','orders','order','newreq','payout','profedit'];
+var AUTHV=['cardnew','verify','mygigs','gig','inbox','chat','saved','pass','orders','order','newreq','payout','profedit'];
 window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();S.installEvt=e;if(S.view==='account')render()});
 
 /* ---------- navigation (with a real back stack) ---------- */
@@ -296,7 +299,7 @@ function backBtn(label){return '<div class="back"><button class="btn ghost small
 function navbar(){
   var v=S.view,n=unreadCount(),items=[];
   function b(k,icon,label,on,cnt){return '<button class="nav'+(on?' on':'')+'" type="button" data-go="'+k+'" data-root="1"'+(cnt?' aria-label="'+label+', '+cnt+' new"':'')+'><span class="ni">'+svg(IC[icon],22)+(cnt?'<span class="nb">'+cnt+'</span>':'')+'</span><span class="nl">'+label+'</span></button>'}
-  items.push(b('home','home','Home',v==='home'||v==='service'||v==='seller'));
+  items.push(b('home','home','Home',v==='home'||v==='service'||v==='seller'||v==='cards'||v==='cardnew'));
   items.push(b('requests','jobs','Jobs',v==='requests'||v==='newreq'));
   var oc=needCount();
   items.push(b('orders','bag','Orders',v==='orders'||v==='order',oc));
@@ -314,7 +317,7 @@ function render(){
   if(S.view==='service'&&!S.svcId)S.view='home';
   if(S.view==='seller'&&!S.sellerUid)S.view='home';
   var v=S.view,y=window.scrollY,keep=!S.anim,h='<div class="wrap'+(S.anim?' enter':'')+'">';S.anim=false;
-  var V={home:homeView,service:serviceView,seller:sellerView,auth:authView,mygigs:myGigsView,gig:gigView,inbox:inboxView,chat:chatView,saved:savedView,account:accountView,profedit:profEditView,about:aboutView,privacy:privacyView,terms:termsView,refunds:refundsView,cookies:cookiesView,pass:passView,faq:faqView,orders:ordersView,order:orderView,payout:payoutView,requests:requestsView,newreq:newReqView,admin:adminView,verify:verifyView};
+  var V={home:homeView,service:serviceView,seller:sellerView,auth:authView,mygigs:myGigsView,gig:gigView,inbox:inboxView,chat:chatView,saved:savedView,account:accountView,profedit:profEditView,about:aboutView,privacy:privacyView,terms:termsView,refunds:refundsView,cookies:cookiesView,pass:passView,faq:faqView,orders:ordersView,order:orderView,payout:payoutView,requests:requestsView,newreq:newReqView,admin:adminView,verify:verifyView,cards:cardsView,cardnew:cardNewView};
   h+=(V[v]||homeView)();
   app.innerHTML=h+'</div>'+navbar();
   document.body.classList.toggle('inchat',v==='chat');
@@ -371,6 +374,7 @@ function homeView(){
    '<div class="search"><span class="si">'+svg(IC.find,18)+'</span><input id="q" type="search" placeholder="What service do you need?" aria-label="Search services" autocomplete="off" value="'+esc(S.q)+'"></div>'+
    '<div class="popr"><span>Popular:</span>'+pop+'</div></header>'+
    '<ul class="trust"><li><span class="ti2">'+svg(IC.check,18)+'</span><div><b>Free to join</b><small>No sign-up fee</small></div></li><li><span class="ti2">'+svg(IC.chat,18)+'</span><div><b>Chat first</b><small>Ask before you order</small></div></li><li><span class="ti2">'+svg(IC.star,18)+'</span><div><b>Real reviews</b><small>One per finished order</small></div></li></ul>'+
+   '<button class="gcbar" type="button" data-go="cards"><span class="gci" aria-hidden="true">'+svg(IC.gift,22)+'</span><span class="gct"><b>Gift cards</b><small>Buy and sell with ID-verified traders</small></span><span class="gcc" aria-hidden="true">'+svg(IC.chev,18)+'</span></button>'+
    '<div class="cats" id="chips" role="group" aria-label="Categories"></div>'+
    '<div class="filters"><select id="f_state" aria-label="State">'+ao+'</select><select id="f_sort" aria-label="Sort">'+so+'</select><button class="fbtn'+(fc?' on':'')+'" id="fltBtn" type="button">'+svg(IC.filter,16)+'Filters'+(fc?' · '+fc:'')+'</button></div>'+
    '<div id="ad"></div><div id="rows"></div><div class="count" id="count" aria-live="polite"></div><div class="grid" id="grid"></div>'+
@@ -709,6 +713,7 @@ function faqView(){
   var q=[['How do I find a service?','Search on Home or pick a category and a state. Use Filters for price, delivery time and rating. Tap a gig to see packages, photos, reviews and the seller.'],
    ['How do I order?','Open a gig, pick a package and tap Order now. The seller accepts, does the work and delivers it. You then pay and complete the order. You can ask for changes if something is wrong.'],
    ['What is a custom offer?','If you chat with a seller about something special, the seller can send you a custom offer with its own price and days. Accept it in Chats or Orders.'],
+   ['How does the gift card board work?','It is a notice board. Verified people post the gift cards they buy or sell and their naira rate. You message them in Chats and trade directly. Monetra does not hold money or cards, so never send a card code until the money is in your account. To post, get the Verified tick first.'],
    ['How do I pay?',payOn()?'Pay in the app by card or bank transfer if the seller has set up a payout account, or pay cash. Meet in a public place and check the work first.':'You pay the seller directly, in cash or by bank transfer, after the work is delivered. Monetra does not hold your money. Meet in a public place and check the work first.'],
    ['What does Monetra charge?',feeLine()+' Buyers pay no extra fee. See the Terms for details.'],
    ['How do I start selling?','Go to Account, tap My gigs and create a gig with up to 3 packages and 3 photos. It is free to list. We check it, then it goes live. You can have many gigs. '+feeLine()],
@@ -743,7 +748,7 @@ async function changePass(btn){
   }
 }
 function openDelete(){
-  sheet('<div class="sh-t">Delete your account?</div><p class="note" style="margin:0 8px 8px">This removes your login, profile, gigs, saved items, payout details and your reviews. It cannot be undone. Chats and orders you shared with other people may stay for their records, with your name changed to “Deleted user”. '+(hasPw()?'Type your password to confirm.':'You will confirm with Google.')+'</p>'+(hasPw()?'<input id="d_pass" type="password" autocomplete="current-password" placeholder="Your password" style="width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)">':'')+'<div class="err" id="derr" role="alert"></div><button class="btn danger" type="button" id="dGo">Delete my account</button><button class="btn ghost" type="button" id="dNo">Cancel</button>',async function(e){
+  sheet('<div class="sh-t">Delete your account?</div><p class="note" style="margin:0 8px 8px">This removes your login, profile, gigs, saved items, payout details, gift card listings and your reviews. It cannot be undone. Chats and orders you shared with other people may stay for their records, with your name changed to “Deleted user”. '+(hasPw()?'Type your password to confirm.':'You will confirm with Google.')+'</p>'+(hasPw()?'<input id="d_pass" type="password" autocomplete="current-password" placeholder="Your password" style="width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)">':'')+'<div class="err" id="derr" role="alert"></div><button class="btn danger" type="button" id="dGo">Delete my account</button><button class="btn ghost" type="button" id="dNo">Cancel</button>',async function(e){
     if(e.target.closest('#dNo')){closeSheet();return}
     var b=e.target.closest('#dGo');if(!b)return;
     var pwEl=document.getElementById('d_pass'),pw=pwEl?pwEl.value:'',er=document.getElementById('derr');
@@ -755,6 +760,7 @@ function openDelete(){
       for(var i=0;i<gs.length;i++){try{await deleteDoc(doc(db,'services',gs[i].id,'media','gallery'))}catch(x){}try{await deleteDoc(doc(db,'services',gs[i].id))}catch(x){}}
       var rv=S.reviews.filter(function(r){return r.reviewerUid===uid&&r.serviceId});
       for(var j=0;j<rv.length;j++){try{await deleteDoc(doc(db,'services',rv[j].serviceId,'reviews',rv[j].id))}catch(x){}}
+      var mc=S.mycards.slice();for(var mk=0;mk<mc.length;mk++){try{await deleteDoc(doc(db,'cards',mc[mk].id))}catch(x){}}
       var ch=S.chats.slice();
       for(var k=0;k<ch.length;k++){var up={};up[ch[k].providerUid===uid?'providerName':'buyerName']='Deleted user';try{await updateDoc(doc(db,'chats',ch[k].id),up)}catch(x){}}
       try{await deleteDoc(doc(db,'users',uid))}catch(x){}
@@ -1232,6 +1238,91 @@ function orderAct(a,oid){
   if(a==='o_report'){openReport(o.serviceId,o.serviceTitle,'Problem with an order');return}
 }
 
+/* ---------- gift card board (a notice board only: Monetra holds no money and no cards) ---------- */
+IC.gift='<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M5 12v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/>';
+var CARD_BRANDS=['Amazon','Apple / iTunes','Google Play','Steam','Walmart','Xbox','PlayStation','Nike','Sephora','Razer Gold','Visa / Vanilla','Other'];
+var CARD_CUR={USD:'$',GBP:'£',EUR:'€',CAD:'C$',AUD:'A$'};
+var CARD_KIND={ecode:'E-code',physical:'Physical card',either:'E-code or physical'};
+var MAX_CARDS=5;
+function curSym(c){return CARD_CUR[c]||''}
+function cardTitle(x){return 'Gift card: '+x.brand+' ('+x.cur+')'}
+function isCardChat(c){return !!c&&String(c.serviceTitle||'').indexOf('Gift card')===0}
+function iAmVerified(){return !!S.user&&(isAdmin()||!!S.idok[S.user.uid])}
+function openCards(){return S.mycards.filter(function(x){return x.status==='open'})}
+function findCard(id){return S.cards.find(function(x){return x.id===id})||S.mycards.find(function(x){return x.id===id})||S.cardsA.find(function(x){return x.id===id})}
+function safetyBox(){
+  return '<div class="cwarn" role="note"><b>Stay safe</b><ul><li>Monetra is only a notice board. We never hold your money or your cards.</li><li>Never send a card code until the money is in your account. Check your bank app. A screenshot is not proof.</li><li>Walk away from anyone who rushes you or asks you to go first.</li></ul><button class="linkbtn" type="button" data-cd="tips">More safety tips</button></div>';
+}
+function cardRow(x,own){
+  var sy=curSym(x.cur),rng=Number(x.min)===Number(x.max)?sy+x.min:sy+x.min+' to '+sy+x.max,buy=x.side==='buy',acts='';
+  if(own){
+    acts=(x.status==='open'?'<button class="btn ghost small" type="button" data-cd="close" data-id="'+esc(x.id)+'">Close</button>':'<button class="btn ghost small" type="button" data-cd="open" data-id="'+esc(x.id)+'">Open again</button>')+'<button class="btn danger small" type="button" data-cd="del" data-id="'+esc(x.id)+'">Delete</button>';
+  }else{
+    acts='<button class="btn small" type="button" data-cd="chat" data-id="'+esc(x.id)+'">Message</button><button class="btn ghost small" type="button" data-cd="rep" data-id="'+esc(x.id)+'">Report</button>';
+  }
+  return '<div class="oc cardx"><div class="och"><b>'+esc(x.brand)+' <small>'+esc(x.cur)+'</small></b><span class="price">'+naira(x.rate)+' <small>for every '+sy+'1</small></span></div>'+
+   '<div class="meta"><span class="pill'+(buy?' ok':'')+'">'+(buy?'Buying':'Selling')+'</span> '+esc(rng)+' · '+esc(CARD_KIND[x.kind]||'')+(own?' · '+(x.status==='open'?'Open':'Closed'):' · '+esc(x.name||'Trader')+' '+TICK)+' · '+ago(x.createdAt)+'</div>'+
+   (x.note?'<p class="ddesc">'+esc(x.note)+'</p>':'')+'<div class="acts">'+acts+'</div></div>';
+}
+function cardsView(){
+  var want=S.cside||'sell',br=S.cbrand||'All',need=want==='sell'?'buy':'sell';
+  var list=S.cards.filter(function(x){return x.side===need&&(br==='All'||x.brand===br)}).sort(function(a,b){return ms(b.createdAt)-ms(a.createdAt)});
+  var seg='<div class="cseg" role="group" aria-label="What do you want to do?"><button type="button" data-cs="sell" aria-pressed="'+(want==='sell')+'">I want to sell</button><button type="button" data-cs="buy" aria-pressed="'+(want==='buy')+'">I want to buy</button></div>';
+  var chips='<div class="chips" role="group" aria-label="Brand">'+['All'].concat(CARD_BRANDS).map(function(b){return '<button type="button" class="chip" data-cb="'+esc(b)+'" aria-pressed="'+(b===br)+'">'+esc(b)+'</button>'}).join('')+'</div>';
+  var intro=want==='sell'?'These traders are buying gift cards. Pick one and message them.':'These people are selling gift cards. Pick one and message them.';
+  var mine=S.user?S.mycards.slice().sort(function(a,b){return ms(b.createdAt)-ms(a.createdAt)}):[];
+  return backBtn('Home')+'<h2 class="ptitle">Gift cards</h2><p class="note">'+intro+'</p>'+safetyBox()+seg+chips+
+   '<div class="actions"><button class="btn pop" type="button" data-go="cardnew">Post a card</button></div>'+
+   (list.map(function(x){return cardRow(x,false)}).join('')||emptyBox('🎁','No listings here yet',want==='sell'?'No one is buying this brand right now. Check back soon, or post what you want to buy.':'No one is selling this brand right now. Check back soon, or post what you want to buy.',''))+
+   (mine.length?'<h2 class="csub">Your listings</h2>'+mine.map(function(x){return cardRow(x,true)}).join(''):'');
+}
+function cardNewView(){
+  if(!iAmVerified())return backBtn('Gift cards')+'<div class="panel"><h2>Get verified to post</h2><p class="note">To keep scammers out, only ID-verified accounts can post gift card listings. Anyone can browse and message.</p><div class="actions"><button class="btn" type="button" data-go="verify">Get verified</button></div></div>';
+  var bo=CARD_BRANDS.map(function(b){return '<option>'+esc(b)+'</option>'}).join(''),
+      co=Object.keys(CARD_CUR).map(function(c){return '<option value="'+c+'">'+c+' ('+CARD_CUR[c]+')</option>'}).join(''),
+      ko=Object.keys(CARD_KIND).map(function(k){return '<option value="'+k+'">'+CARD_KIND[k]+'</option>'}).join(''),side=S.cpside||'buy';
+  return backBtn('Gift cards')+'<div class="panel"><h2>Post a gift card</h2><p class="note">Say what you buy or sell and your rate. People will message you in Chats. You can have up to '+MAX_CARDS+' open listings.</p><div class="form">'+
+   '<div class="full"><div class="clbl">I am</div><div class="chips" role="group" aria-label="I am"><button type="button" class="chip" data-cp="buy" aria-pressed="'+(side==='buy')+'">Buying cards</button><button type="button" class="chip" data-cp="sell" aria-pressed="'+(side==='sell')+'">Selling cards</button></div></div>'+
+   '<label>Brand<select id="c_brand" aria-label="Brand">'+bo+'</select></label><label>Card currency<select id="c_cur" aria-label="Card currency">'+co+'</select></label>'+
+   '<label>Smallest card<input id="c_min" inputmode="numeric" maxlength="6" placeholder="25"></label><label>Biggest card<input id="c_max" inputmode="numeric" maxlength="6" placeholder="500"></label>'+
+   '<label class="full">Your rate in naira, for every 1 of the card currency<input id="c_rate" inputmode="numeric" maxlength="6" placeholder="1150"></label>'+
+   '<label class="full">Card type<select id="c_kind" aria-label="Card type">'+ko+'</select></label>'+
+   '<label class="full">Note (optional)<textarea id="c_note" rows="3" maxlength="200" placeholder="Example: I pay within 10 minutes."></textarea></label>'+
+   '<label class="full check consent"><input id="c_agree" type="checkbox"> <span>These cards are mine and were obtained legally. I understand Monetra does not hold money or cards and cannot refund or recover anything.</span></label>'+
+   '<div class="full err" id="err" role="alert">'+esc(S.err)+'</div><div class="full"><button class="btn" id="cardGo" type="button">Post</button></div></div></div>';
+}
+function cnum(id){return parseInt((document.getElementById(id).value||'').replace(/\D/g,''),10)||0}
+async function postCard(t){
+  if(!S.user){S.tab='in';go('auth');return}
+  if(!iAmVerified()){setErr('Only ID-verified accounts can post.');return}
+  var side=S.cpside||'buy',mn=cnum('c_min'),mx=cnum('c_max'),rate=cnum('c_rate'),note=(document.getElementById('c_note').value||'').trim().slice(0,200);
+  if(!mn||!mx){setErr('Enter the smallest and biggest card amount.');return}
+  if(mx<mn){setErr('The biggest card must not be smaller than the smallest.');return}
+  if(rate<100||rate>10000){setErr('Check your rate. For example 1150 means ₦1,150 for every 1 of the card currency.');return}
+  if(!document.getElementById('c_agree').checked){setErr('Please tick the box to confirm.');return}
+  if(openCards().length>=MAX_CARDS){setErr('You already have '+MAX_CARDS+' open listings. Close one first.');return}
+  t.disabled=true;
+  try{
+    await addDoc(collection(db,'cards'),{ownerUid:S.user.uid,name:String(myName()).slice(0,40),side:side,brand:document.getElementById('c_brand').value,cur:document.getElementById('c_cur').value,min:mn,max:mx,rate:rate,kind:document.getElementById('c_kind').value,note:note,status:'open',createdAt:serverTimestamp()});
+    S.cside=side==='buy'?'sell':'buy';toast('Posted.');goBack('cards');
+  }catch(x){setErr('Could not post. Check your connection and try again.');t.disabled=false}
+}
+function cardTips(){
+  sheet('<div class="sh-t">Gift card safety</div><ul class="tips"><li>Only trade cards that are yours and legal. Stolen or fraud cards are crimes.</li><li>Never send a card code before the money is in your account. Check your bank app.</li><li>Start small with a new trader.</li><li>Do not move the chat to another app. Keep screenshots of your chat here.</li><li>No real trader asks you to pay a fee first.</li><li>Tap Report on anything that looks wrong. Also report scams to the police.</li><li>Monetra cannot refund or recover money or cards.</li></ul><button class="btn" type="button" id="tipOk">OK</button>',function(e){if(e.target.closest('#tipOk'))closeSheet()});
+}
+async function cardAct(d){
+  var a=d.cd;
+  if(a==='tips'){cardTips();return}
+  var x=findCard(d.id);if(!x)return;
+  if(a==='chat'){openChat(x.ownerUid,cardTitle(x),x.name);return}
+  if(a==='rep'){openReport('card:'+x.id,cardTitle(x)+' · '+(x.name||''));return}
+  try{
+    if(a==='close')await updateDoc(doc(db,'cards',x.id),{status:'closed'});
+    if(a==='open'){if(openCards().length>=MAX_CARDS){toast('You already have '+MAX_CARDS+' open listings.');return}await updateDoc(doc(db,'cards',x.id),{status:'open'})}
+    if(a==='del'||a==='adel')confirmSheet('Delete this listing?','It will be removed for everyone.','Delete',async function(){try{await deleteDoc(doc(db,'cards',x.id));toast('Deleted.')}catch(e){toast('Could not delete. Try again.')}});
+  }catch(e){toast('Could not update. Try again.')}
+}
+
 /* ---------- chats ---------- */
 function seenKey(id){return 'seen_'+(S.user?S.user.uid:'x')+'_'+id}
 function getSeen(id){try{return Number(localStorage.getItem(seenKey(id)))||0}catch(e){return 0}}
@@ -1245,6 +1336,8 @@ function chatWhen(t){var d=chatDay(t);return d==='Today'?timeStr(t):(d==='Yester
 var EMOJIS=['😀','😂','😍','🥰','😎','🤝','🙏','👍','👏','🙌','🔥','💯','🎉','❤️','💚','😊','😅','😢','😡','🤔','✅','❌','📦','🛠️','📱','💰','⏰','🚚','✂️','🍲','📚','🏠'];
 var QR_BUY=['Hello 👋','Is this still available?','What is your best price?','When can you start?','Can you send photos of your work?'];
 var QR_SELL=['Hello 👋 How can I help you?','Yes, it is available ✅','Let me send you an offer 💰','Please send details and photos 📸','Thank you! 🙏'];
+var QR_CBUY=['Hello 👋','Is this still available?','What is your best rate?','How will you pay?'];
+var QR_CSELL=['Hello 👋 How can I help?','Yes, still available ✅','My rate is on the listing','Tell me the amount and card type'];
 var msgsReady=false,prevN=0,prevChat='';
 function inboxView(){
   if(!S.chats.length)return '<h2 class="ptitle">Chats</h2>'+emptyBox('💬','No chats yet','Open any service and tap Contact seller to say hello.','Browse services','home');
@@ -1259,8 +1352,8 @@ function chatView(){
   var who='<span class="avatar" style="'+avStyle(nm)+'">'+esc(initials(nm))+'</span><span class="cht"><b>'+esc(nm)+'</b><small>'+esc(c.serviceTitle||'')+'</small></span>';
   var head='<div class="chath"><button class="ib" type="button" data-back="1" aria-label="Back to chats">'+svg(IC.back,22)+'</button>'+
    (prov?'<div class="chp">'+who+'</div>':'<button class="chp" type="button" data-seller="'+esc(c.providerUid||'')+'">'+who+'</button>')+
-   (prov&&myLive().length?'<button class="btn small pop" type="button" data-a="offer">'+svg(IC.plus,14)+'Offer</button>':'')+'</div>';
-  var qr=(prov?QR_SELL:QR_BUY).map(function(t){return '<button type="button" class="qc" data-qr="'+esc(t)+'">'+esc(t)+'</button>'}).join('');
+   (prov&&myLive().length&&!isCardChat(c)?'<button class="btn small pop" type="button" data-a="offer">'+svg(IC.plus,14)+'Offer</button>':'')+'</div>';
+  var qr=(isCardChat(c)?(prov?QR_CSELL:QR_CBUY):(prov?QR_SELL:QR_BUY)).map(function(t){return '<button type="button" class="qc" data-qr="'+esc(t)+'">'+esc(t)+'</button>'}).join('');
   var emo=EMOJIS.map(function(e){return '<button type="button" data-emo="'+e+'" aria-label="Emoji">'+e+'</button>'}).join('');
   return '<div class="chatv">'+head+'<div id="offers"></div><div class="msgs" id="msgs" aria-live="polite"></div>'+
    '<div class="chatf"><div class="qr" id="qr">'+qr+'</div><div class="emo" id="emo" hidden>'+emo+'</div>'+
@@ -1272,7 +1365,7 @@ function renderMsgs(){
   var c=S.chatMeta||S.chats.find(function(x){return x.id===S.chatId})||{},nm=otherName(c),me=S.user&&S.user.uid,list=S.msgs;
   var n0=(prevChat===S.chatId&&!S._firstMsgs)?prevN:list.length;S._firstMsgs=false;
   var doc_=document.documentElement,near=(doc_.scrollHeight-window.scrollY-window.innerHeight)<180,lastMine=list.length&&list[list.length-1].from===me;
-  var out='<div class="sysnote">🔒 Agree the price here, then use an order or a custom offer so everything is saved.</div>',lastDay='';
+  var out=isCardChat(c)?'<div class="sysnote cw">🔒 Gift card trade. Monetra holds no money or cards and cannot refund. Never send a card code until the money is in your account. Check your bank app.</div>':'<div class="sysnote">🔒 Agree the price here, then use an order or a custom offer so everything is saved.</div>',lastDay='';
   if(!list.length)out+='<div class="chatempty"><div class="eb" aria-hidden="true">👋</div><b>Say hello!</b><p>Tell them what you need and when you need it. Tap a quick reply below to start.</p></div>';
   list.forEach(function(m,i){
     var day=chatDay(m.at);if(day!==lastDay){out+='<div class="dsep"><span>'+esc(day)+'</span></div>';lastDay=day}
@@ -1378,6 +1471,7 @@ function adminView(){
    '<div class="panel"><h2>Orders</h2><div class="note" id="adm_ord"></div></div>'+
    '<div class="panel"><h2>ID checks</h2><div class="note">Compare the ID photo and the selfie with the name. Approve or reject. Photos are deleted as soon as you decide.</div><div class="rows" id="adm_vf"></div></div>'+
    '<div class="panel"><h2>Reports</h2><div class="rows" id="adm_rep"></div></div>'+
+   '<div class="panel"><h2>Gift card listings</h2><div class="note">Open listings from verified users. Remove anything that looks like a scam.</div><div class="rows" id="adm_cards"></div></div>'+
    '<div class="panel"><h2>Gigs waiting for approval</h2><div class="rows" id="adm_p"></div></div>'+
    '<div class="panel"><h2>Live gigs</h2><div class="rows" id="adm_l"></div></div>'+
    '<div class="panel"><h2>Ads</h2><div class="note">Up to 3 live ads show on the home page. Show shops these numbers when you sell them a spot. Counts can be inflated by someone tapping repeatedly, so treat them as a guide.</div><div class="note" id="adm_tot"></div><div class="rows" id="adm_ads"></div>'+
@@ -1390,7 +1484,8 @@ function renderAdminLists(){
   var open=S.reports.filter(function(r){return r.status==='open'});
   var E=function(t){return '<div class="empty">'+t+'</div>'};
   renderVerifList();
-  var el=document.getElementById('adm_rep');if(el)el.innerHTML=open.map(function(r){return row(esc(r.serviceTitle||'Gig'),esc(r.reason)+(r.text?' · '+esc(r.text):''),'<button class="btn ghost small" type="button" data-rp="view" data-id="'+esc(r.serviceId)+'">View</button><button class="btn danger small" type="button" data-rp="remove" data-id="'+esc(r.serviceId)+'" data-rid="'+esc(r.id)+'">Remove gig</button><button class="btn ghost small" type="button" data-rp="close" data-rid="'+esc(r.id)+'">Dismiss</button>')}).join('')||E('No open reports.');
+  var el=document.getElementById('adm_rep');if(el)el.innerHTML=open.map(function(r){return row(esc(r.serviceTitle||'Gig'),esc(r.reason)+(r.text?' · '+esc(r.text):''),(String(r.serviceId||'').indexOf('card:')===0?'<button class="btn danger small" type="button" data-rp="rmcard" data-id="'+esc(String(r.serviceId).slice(5))+'" data-rid="'+esc(r.id)+'">Remove listing</button>':'<button class="btn ghost small" type="button" data-rp="view" data-id="'+esc(r.serviceId)+'">View</button><button class="btn danger small" type="button" data-rp="remove" data-id="'+esc(r.serviceId)+'" data-rid="'+esc(r.id)+'">Remove gig</button>')+'<button class="btn ghost small" type="button" data-rp="close" data-rid="'+esc(r.id)+'">Dismiss</button>')}).join('')||E('No open reports.');
+  el=document.getElementById('adm_cards');if(el)el.innerHTML=S.cardsA.filter(function(x){return x.status==='open'}).sort(function(a,b){return ms(b.createdAt)-ms(a.createdAt)}).map(function(x){return row(esc(x.brand)+' '+esc(x.cur)+' · '+(x.side==='buy'?'Buying':'Selling'),esc(x.name||'')+' · '+naira(x.rate)+' per '+curSym(x.cur)+'1 · '+curSym(x.cur)+esc(x.min)+' to '+curSym(x.cur)+esc(x.max),'<button class="btn danger small" type="button" data-cd="adel" data-id="'+esc(x.id)+'">Remove</button>')}).join('')||E('No open gift card listings.');
   el=document.getElementById('adm_p');if(el)el.innerHTML=p.map(function(x){return row(esc(x.title),esc(x.name)+' · '+esc(x.area)+', '+esc(svcState(x))+' · from '+naira(x.price||0),'<button class="btn ghost small" type="button" data-rp="view" data-id="'+esc(x.id)+'">View</button><button class="btn small" type="button" data-act="approve" data-id="'+esc(x.id)+'">Approve</button><button class="btn danger small" type="button" data-act="remove" data-id="'+esc(x.id)+'">Reject</button>')}).join('')||E('Nothing waiting.');
   el=document.getElementById('adm_l');if(el)el.innerHTML=a.map(function(x){return row(esc(x.title)+(isVer(x)?' '+TICK:''),esc(x.name)+' · '+esc(x.area)+', '+esc(svcState(x))+(x.paused?' · paused':''),'<button class="btn ghost small" type="button" data-rp="view" data-id="'+esc(x.id)+'">View</button><button class="btn ghost small" type="button" data-act="feat" data-id="'+esc(x.id)+'">'+(x.featured?'Unfeature':'Feature')+'</button><button class="btn ghost small" type="button" data-act="verify" data-id="'+esc(x.id)+'">'+(x.verified?'Unverify':'Verify')+'</button><button class="btn danger small" type="button" data-act="remove" data-id="'+esc(x.id)+'">Remove</button>')}).join('')||E('No live gigs yet.');
   var oa=S.ordA,od=oa.filter(function(o){return o.status==='completed'}),ov2=od.reduce(function(a,o){return a+(Number(o.price)||0)},0),of=od.filter(function(o){return !o.paid}).reduce(function(a,o){return a+Math.round((Number(o.price)||0)*(Number(o.commissionPct)||0)/100)},0),op=od.filter(function(o){return o.paid}).reduce(function(a,o){return a+Math.round((Number(o.price)||0)*(Number(o.commissionPct)||0)/100)},0);
@@ -1400,7 +1495,7 @@ function renderAdminLists(){
   el=document.getElementById('adm_ads');if(el)el.innerHTML=S.ads.map(function(x){var v=x.views||0,c=x.clicks||0,r=v?Math.round(c*1000/v)/10:0;return row(esc(x.name)+' <span class="pill '+(x.active?'ok':'')+'">'+(x.active?'Live':'Paused')+'</span>',esc(x.text)+'<br>Seen '+v+' times · Tapped '+c+' times · '+r+'%','<button class="btn ghost small" type="button" data-aact="pause" data-aid="'+esc(x.id)+'">'+(x.active?'Pause':'Resume')+'</button><button class="btn danger small" type="button" data-aact="del" data-aid="'+esc(x.id)+'">'+(S.delAd===x.id?'Tap again to delete':'Delete')+'</button>')}).join('')||E('No ads yet. Add your first shop below.');
 }
 /* ---------- legal pages, business details, cookie notice ---------- */
-var LEGAL_VER='2026-12',LEGAL_DATE='9 December 2026';
+var LEGAL_VER='2026-12',LEGAL_DATE='16 December 2026';
 function biz(){
   var b=(CONFIG&&CONFIG.business)||{};
   return {name:b.name||'Monetra',operator:b.operator||'',address:b.address||'Jalingo, Taraba State, Nigeria',email:b.email||(CONFIG&&CONFIG.adminEmail)||'',cac:b.cac||''};
@@ -1427,6 +1522,7 @@ function legalBody(k){
    '<li><b>Your gigs (public once approved):</b> titles, descriptions, prices, packages, area and the photos you upload.</li>'+
    '<li><b>Chats and orders (private):</b> messages, photos you send, order details, prices and status. Only the people in the chat or order can see them. The Monetra owner can open them only to deal with a report, abuse or a legal request.</li>'+
    '<li><b>Reviews and job requests (public):</b> your rating, your comment and your name, or the job you post.</li>'+
+   '<li><b>Gift card listings (public):</b> the brand, amount range, rate, note and name you post. Only ID-verified accounts can post. They are deleted when you delete the listing or your account.</li>'+
    '<li><b>Saved services (private):</b> the list of services you tapped the heart on.</li>'+
    '<li><b>Reports (private):</b> what you tell us when you report a gig or a person.</li>'+
    '<li><b>ID check (optional, private):</b> if you ask for a Verified tick you send a photo of your ID, a selfie holding it and the name on the ID. Only the Monetra admin can see them. We delete the photos as soon as the check is done and keep only the name, the ID type and the result. An ID photo can show your ID number, so send it only if you agree.</li>'+
@@ -1460,6 +1556,7 @@ function legalBody(k){
    '<h3>5. Buyers</h3><p>Describe what you need clearly. Pay only when you are happy with the work. Use “Ask for changes” if the work is not right. Do not press “complete” until you are satisfied.</p>'+
    '<h3>6. Reviews</h3><p>Only a buyer with a completed order can leave a review. Reviews must be honest and about the work. Sellers may not review themselves, pay for reviews or ask friends to write fake ones. We remove fake, abusive or paid reviews when we find them or when someone reports them.</p>'+
    '<h3>7. Not allowed</h3><p>Scams, fake services, illegal goods or services, adult content, harassment, hate, spam, pretending to be someone else, fake reviews, copying other people’s work or photos, or trying to break or misuse the app. We can remove content, pause a gig or close an account that breaks these rules.</p>'+
+   '<h3>7a. Gift card board</h3><p>The gift card board is a notice board. Monetra does not buy, sell, hold or check gift cards, does not hold money for gift card trades and is not a party to any trade. Only ID-verified accounts can post. You trade at your own risk. Send a card code only after the money is in your account. You may only trade cards that are yours and were obtained legally. Stolen, fraudulent or cloned cards, cards bought with stolen money and any use for money laundering are forbidden. We can remove a listing or close an account at any time, and we may share information with the police or other authorities where the law requires or allows it. Monetra cannot refund money or recover cards.</p>'+
    '<h3>8. Your content</h3><p>You keep ownership of what you post. You allow Monetra to show it in the app so the service can work. Only post what you own or have permission to use. If someone copied your work, email us with the details and we will look into it.</p>'+
    '<h3>9. Our responsibility</h3><p>Monetra is provided “as is”. We try to keep it working but we cannot promise it will always be available or free of mistakes. We are not responsible for the quality, safety or legality of what sellers offer, or for what happens between users. Nothing here removes rights you have under Nigerian law that cannot be removed.</p>'+
    '<h3>10. Ending your use</h3><p>You can delete your account any time in Account. We can suspend or close accounts that break these terms. You can ask us to review the decision by email.</p>'+
@@ -1472,6 +1569,7 @@ function legalBody(k){
    '<h3>After the seller accepts</h3><ul><li>Use <b>Ask for changes</b> if the work is not as agreed. Each package says how many changes you get.</li><li>Do not press <b>complete</b> until you are happy. Completing means you accept the work.</li><li>If you and the seller agree on a refund, the seller pays you back directly.</li></ul>'+
    '<h3>If the seller does not deliver or the work is not as described</h3><p>Tap <b>Report</b> on the gig or order, or email us with the order details. We read every report. We can warn the seller, pause the gig or close the account. Because we do not hold the money, we cannot force a refund, but we will try to help both sides reach a fair result.</p>'+
    (on?'<h3>Payment problems</h3><p>If a payment failed but money left your account, or you were charged twice, Paystack normally reverses it automatically. If it does not, email us the Paystack reference and we will help you trace it.</p>':'')+
+   '<h3>Gift card trades</h3><p>Gift card trades are between users. Monetra does not hold the money or the cards, so we cannot refund or recover them. Report scams with the Report button and to the police.</p>'+
    '<h3>Monetra’s fee</h3><p>If an order is cancelled, declined or refunded in full, no Monetra fee is owed on it.</p>'+
    '<h3>Paid extras from Monetra</h3><p>If you pay Monetra for a Featured spot, a Verified tick or an advert and we do not give it to you, we will refund you.</p>'+
    '<h3>How to ask</h3><p>Email or WhatsApp us (details below) with your order and what went wrong.</p>';
@@ -1570,6 +1668,11 @@ app.addEventListener('click',async function(e){
   if(id==='emoBtn'){var et=document.getElementById('emo');if(et)et.hidden=!et.hidden;return}
   if(d.seller){openSeller(d.seller);return}
   if(d.svc){openService(d.svc);return}
+  if(d.cs){S.cside=d.cs;render();return}
+  if(d.cb){S.cbrand=d.cb;render();return}
+  if(d.cp){S.cpside=d.cp;[].forEach.call(t.parentNode.querySelectorAll('[data-cp]'),function(b){b.setAttribute('aria-pressed',String(b===t))});return}
+  if(d.cd){cardAct(d);return}
+  if(id==='cardGo'){postCard(t);return}
   if(d.a){
     var a=d.a;
     if(a==='reply'){openReply(d.sid,d.rid);return}
@@ -1642,6 +1745,7 @@ app.addEventListener('click',async function(e){
     try{
       if(d.rp==='view'){openService(d.id);return}
       if(d.rp==='remove'){await updateDoc(doc(db,'services',d.id),{status:'removed'});await updateDoc(doc(db,'reports',d.rid),{status:'closed'})}
+      if(d.rp==='rmcard'){try{await deleteDoc(doc(db,'cards',d.id))}catch(z){}await updateDoc(doc(db,'reports',d.rid),{status:'closed'})}
       if(d.rp==='close'){await updateDoc(doc(db,'reports',d.rid),{status:'closed'})}
     }catch(y){toast('Could not update the report.')}return}
   if(id==='googleGo'){googleSignIn(t);return}

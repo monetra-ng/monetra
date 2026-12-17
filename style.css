@@ -780,3 +780,24 @@ footer{color:var(--muted)}
 .logo.big{border-radius:16px}
 .form .full .btn{margin:0 6px 8px 0}
 
+/* gift card board */
+.gcbar{display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin:12px 0 2px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--soft);cursor:pointer;color:var(--ink);font:inherit}
+.gci{display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:var(--t1);color:var(--brand);flex:none}
+.gct{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.gct b{font-weight:700}
+.gct small{color:var(--muted);font-size:.82rem}
+.gcc{display:flex;color:var(--muted);flex:none}
+.cseg{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--soft);margin:12px 0 8px}
+.cseg button{border:0;background:transparent;padding:11px 8px;border-radius:9px;font:600 .95rem var(--font-body);cursor:pointer;color:var(--ink)}
+.cseg button[aria-pressed="true"]{background:var(--brand);color:var(--brand-ink)}
+.cwarn{border:1px solid var(--line2);background:var(--soft);border-radius:12px;padding:12px 14px;margin:10px 0;font-size:.9rem}
+.cwarn ul{margin:6px 0 4px 18px;padding:0}
+.cwarn li{margin:4px 0;line-height:1.4}
+.csub{font-size:1.05rem;margin:24px 0 2px}
+.clbl{font-weight:600;font-size:.9rem;margin-bottom:6px}
+.cardx .price small{font-weight:400;color:var(--muted);font-size:.78rem}
+.cardx .och small{font-weight:500;color:var(--muted)}
+.tips{margin:0 8px 12px 26px;padding:0;font-size:.92rem;line-height:1.45}
+.tips li{margin:6px 0}
+.sysnote.cw{background:var(--soft);border:1px solid var(--line2);font-size:.78rem;text-align:left}
+
