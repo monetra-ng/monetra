@@ -207,7 +207,7 @@ if(configured){
   onSnapshot(doc(db,'settings','main'),function(s){if(s.exists()){S.settings=Object.assign(S.settings,s.data());if(S.view==='home')renderAd()}},function(){});
   onSnapshot(collectionGroup(db,'reviews'),function(s){S.reviews=rows(s);computeStats();refresh()},function(){});
   onSnapshot(query(collection(db,'requests'),where('status','==','open')),function(s){S.reqs=rows(s);if(S.view==='requests')render()},function(){});
-  onSnapshot(query(collection(db,'cards'),where('status','==','open')),function(s){S.cards=rows(s);if(S.view==='cards')render()},function(){});
+  onSnapshot(query(collection(db,'cards'),where('status','==','open')),function(s){S.cards=rows(s);if(S.view==='cards'||S.view==='cardbrand')render()},function(){});
   if(payOn()){api('/config').then(function(j){S.payMode=j.mode;if(S.view==='orders'||S.view==='order')render()}).catch(function(){})}
   onAuthStateChanged(auth,function(u){
     var changed=(S.user&&S.user.uid)!==(u&&u.uid);
@@ -231,7 +231,7 @@ if(configured){
       },function(){});
       sub('ordB',query(collection(db,'orders'),where('buyerUid','==',u.uid)),function(s){S.ordB=rows(s);ordChanged()});
       sub('ordS',query(collection(db,'orders'),where('providerUid','==',u.uid)),function(s){S.ordS=rows(s);ordChanged()});
-      sub('mycards',query(collection(db,'cards'),where('ownerUid','==',u.uid)),function(s){S.mycards=rows(s);if(S.view==='cards')render()},function(){S.mycards=[]});
+      sub('mycards',query(collection(db,'cards'),where('ownerUid','==',u.uid)),function(s){S.mycards=rows(s);if(S.view==='cards'||S.view==='cardbrand')render()},function(){S.mycards=[]});
       sub('priv',doc(db,'private',u.uid),function(s){S.priv=s.exists()?s.data():null;if(S.view==='payout')render()},function(){});
       sub('chats',query(collection(db,'chats'),where('participants','array-contains',u.uid)),function(s){S.chats=rows(s);S.chats.sort(function(a,b){return ms(b.updatedAt)-ms(a.updatedAt)});if(S.view==='inbox')render();paintNav()});
       sub('vf',doc(db,'verifications',u.uid),function(s){S.vf=s.exists()?s.data():null;if(S.view==='verify'||S.view==='account')render()},function(){});
@@ -249,12 +249,12 @@ window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();S.i
 /* ---------- navigation (with a real back stack) ---------- */
 var NATIVE=!!window.Capacitor;
 var popping=false;
-function snap(){return {view:S.view,svcId:S.svcId,oid:S.oid,sellerUid:S.sellerUid,chatId:S.chatId,gid:S.gid,tab:S.tab}}
+function snap(){return {view:S.view,svcId:S.svcId,oid:S.oid,sellerUid:S.sellerUid,chatId:S.chatId,gid:S.gid,tab:S.tab,cside:S.cside,cbrand:S.cbrand}}
 function navBackPage(){
   popping=true;
   try{
     var s=S.hist.pop();
-    if(s){S.svcId=s.svcId;S.oid=s.oid;S.sellerUid=s.sellerUid;S.gid=s.gid;S.tab=s.tab;if(s.chatId){S.chatId=s.chatId;S.chatMeta=S.chats.find(function(x){return x.id===s.chatId})||S.chatMeta}go(s.view);return true}
+    if(s){S.svcId=s.svcId;S.oid=s.oid;S.sellerUid=s.sellerUid;S.gid=s.gid;S.tab=s.tab;if(s.cside)S.cside=s.cside;if(s.cbrand)S.cbrand=s.cbrand;if(s.chatId){S.chatId=s.chatId;S.chatMeta=S.chats.find(function(x){return x.id===s.chatId})||S.chatMeta}go(s.view);return true}
     if(S.view!=='home'){go('home');return true}
   }finally{popping=false}
   return false;
@@ -299,8 +299,9 @@ function backBtn(label){return '<div class="back"><button class="btn ghost small
 function navbar(){
   var v=S.view,n=unreadCount(),items=[];
   function b(k,icon,label,on,cnt){return '<button class="nav'+(on?' on':'')+'" type="button" data-go="'+k+'" data-root="1"'+(cnt?' aria-label="'+label+', '+cnt+' new"':'')+'><span class="ni">'+svg(IC[icon],22)+(cnt?'<span class="nb">'+cnt+'</span>':'')+'</span><span class="nl">'+label+'</span></button>'}
-  items.push(b('home','home','Home',v==='home'||v==='service'||v==='seller'||v==='cards'||v==='cardnew'));
+  items.push(b('home','home','Home',v==='home'||v==='service'||v==='seller'));
   items.push(b('requests','jobs','Jobs',v==='requests'||v==='newreq'));
+  items.push(b('cards','gift','Cards',v==='cards'||v==='cardbrand'||v==='cardnew'));
   var oc=needCount();
   items.push(b('orders','bag','Orders',v==='orders'||v==='order',oc));
   items.push(b('inbox','chat','Chats',v==='inbox'||v==='chat',n));
@@ -317,7 +318,7 @@ function render(){
   if(S.view==='service'&&!S.svcId)S.view='home';
   if(S.view==='seller'&&!S.sellerUid)S.view='home';
   var v=S.view,y=window.scrollY,keep=!S.anim,h='<div class="wrap'+(S.anim?' enter':'')+'">';S.anim=false;
-  var V={home:homeView,service:serviceView,seller:sellerView,auth:authView,mygigs:myGigsView,gig:gigView,inbox:inboxView,chat:chatView,saved:savedView,account:accountView,profedit:profEditView,about:aboutView,privacy:privacyView,terms:termsView,refunds:refundsView,cookies:cookiesView,pass:passView,faq:faqView,orders:ordersView,order:orderView,payout:payoutView,requests:requestsView,newreq:newReqView,admin:adminView,verify:verifyView,cards:cardsView,cardnew:cardNewView};
+  var V={home:homeView,service:serviceView,seller:sellerView,auth:authView,mygigs:myGigsView,gig:gigView,inbox:inboxView,chat:chatView,saved:savedView,account:accountView,profedit:profEditView,about:aboutView,privacy:privacyView,terms:termsView,refunds:refundsView,cookies:cookiesView,pass:passView,faq:faqView,orders:ordersView,order:orderView,payout:payoutView,requests:requestsView,newreq:newReqView,admin:adminView,verify:verifyView,cards:cardsView,cardbrand:cardBrandView,cardnew:cardNewView};
   h+=(V[v]||homeView)();
   app.innerHTML=h+'</div>'+navbar();
   document.body.classList.toggle('inchat',v==='chat');
@@ -1271,26 +1272,62 @@ function cardRow(x,own){
    '<div class="meta"><span class="pill'+(buy||swap?' ok':'')+'">'+(swap?'Exchange':buy?'Buying':'Selling')+'</span> '+esc(rng)+' · '+esc(CARD_KIND[x.kind]||'')+(own?' · '+(x.status==='open'?'Open':'Closed'):' · '+esc(x.name||'Trader')+' '+TICK)+' · '+ago(x.createdAt)+'</div>'+
    (x.note?'<p class="ddesc">'+esc(x.note)+'</p>':'')+'<div class="acts">'+acts+'</div></div>';
 }
-function brandTile(b,i,n,on){
-  var mark=b==='All'?svg(IC.gift,18):b==='Other'?'+':esc(b.charAt(0));
-  return '<button type="button" class="ctile" data-cb="'+esc(b)+'" aria-pressed="'+on+'" style="--h:'+(i*31%360)+'"><span class="cmark" aria-hidden="true">'+mark+'</span><span class="cn">'+esc(b)+'</span>'+(n?'<small>'+n+' live</small>':'')+'</button>';
+function cardSlug(b){return String(b).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')}
+/* brand mark: a coloured letter. If the owner adds a picture named logo-<name>.png (for example logo-steam.png) next to index.html, it shows on top. */
+function brandMark(b,i,big){
+  var hue=(i*31)%360,logo=b==='Other'||b==='All'?'':'<img class="clogo" src="logo-'+cardSlug(b)+'.png" alt="" loading="lazy">';
+  return '<span class="cmark'+(big?' big':'')+'" aria-hidden="true" style="--h:'+hue+'"><span class="cl">'+(b==='Other'?'+':esc(b.charAt(0)))+'</span>'+logo+'</span>';
+}
+document.addEventListener('error',function(e){var t=e.target;if(t&&t.classList&&t.classList.contains('clogo'))t.remove()},true);
+function cardOffers(b,need){return S.cards.filter(function(x){return cardMatch(x,need,b)})}
+/* best live rate for a brand: highest for people selling their card, lowest for people buying. Uses USD when there is any. */
+function cardBest(b,tab){
+  var need=cardNeed(tab),L=cardOffers(b,need),out={n:L.length,rate:0,cur:'USD'};
+  if(!L.length||need==='swap')return out;
+  var U=L.filter(function(x){return x.cur==='USD'}),Q=U.length?U:L.filter(function(x){return x.cur===L[0].cur});
+  out.cur=Q[0].cur;out.rate=Q.reduce(function(m,x){return need==='buy'?Math.max(m,x.rate):(m===0?x.rate:Math.min(m,x.rate))},0);
+  return out;
+}
+function cardSeg(tab){return '<div class="cseg" role="group" aria-label="What do you want to do?">'+CARD_TABS.map(function(t){return '<button type="button" data-cs="'+t[0]+'" aria-pressed="'+(tab===t[0])+'">'+t[1]+'</button>'}).join('')+'</div>'}
+function cardPostBtn(tab){return '<div class="actions"><button class="btn pop" type="button" data-go="cardnew">'+{sell:'Post a card I am selling',buy:'Post a card I want to buy',swap:'Post a card to exchange'}[tab]+'</button></div>'}
+function cardMine(){
+  var mine=S.user?S.mycards.slice().sort(function(a,b){return ms(b.createdAt)-ms(a.createdAt)}):[];
+  return mine.length?'<h2 class="csub">Your listings</h2>'+mine.map(function(x){return cardRow(x,true)}).join(''):'';
+}
+function popRow(b,rank,tab){
+  var i=CARD_BRANDS.indexOf(b)+1,o=cardBest(b,tab),right;
+  if(!o.n)right='<span class="prate none">No offers yet</span>';
+  else if(tab==='swap')right='<span class="prate">'+o.n+' <small>'+(o.n===1?'offer':'offers')+'</small></span>';
+  else right='<span class="prate">'+naira(o.rate)+' <small>per '+curSym(o.cur)+'1</small></span>';
+  return '<button type="button" class="crow" data-cbr="'+esc(b)+'" aria-label="'+esc(b)+'"><span class="rk'+(o.n&&rank<=3?' t'+rank:'')+'" aria-hidden="true">'+rank+'</span>'+brandMark(b,i)+
+   '<span class="cnm"><b>'+esc(b)+'</b><small>'+(o.n?o.n+(o.n===1?' offer':' offers'):'Be the first to post')+'</small></span>'+right+'<span class="cch" aria-hidden="true">'+svg(IC.chev,16)+'</span></button>';
 }
 function cardsView(){
-  var tab=S.cside||'sell',br=S.cbrand||'All',need=cardNeed(tab);
-  var all=S.cards.filter(function(x){return x.side===need});
-  var list=all.filter(function(x){return cardMatch(x,need,br)}).sort(function(a,b){return ms(b.createdAt)-ms(a.createdAt)});
-  var seg='<div class="cseg" role="group" aria-label="What do you want to do?">'+CARD_TABS.map(function(t){return '<button type="button" data-cs="'+t[0]+'" aria-pressed="'+(tab===t[0])+'">'+t[1]+'</button>'}).join('')+'</div>';
-  var tiles='<h2 class="csub first">Pick a category</h2><div class="cgrid" role="group" aria-label="Card category">'+brandTile('All',0,all.length,br==='All')+CARD_BRANDS.map(function(b,i){return brandTile(b,i+1,all.filter(function(x){return cardMatch(x,need,b)}).length,b===br)}).join('')+'</div>';
-  var intro={sell:'Sell your gift card. These traders want to buy. Pick one and message them.',buy:'Buy a gift card. These people are selling. Pick one and message them.',swap:'Exchange one card for another. These people want to swap. Pick one and message them.'}[tab];
-  var postTxt={sell:'Post a card I am selling',buy:'Post a card I want to buy',swap:'Post a card to exchange'}[tab];
-  var empty={sell:'No one is buying this category right now. Check back soon, or post your card for sale.',buy:'No one is selling this category right now. Check back soon, or post what you want to buy.',swap:'No one is offering an exchange in this category right now. Check back soon, or post your own.'}[tab];
-  var mine=S.user?S.mycards.slice().sort(function(a,b){return ms(b.createdAt)-ms(a.createdAt)}):[];
-  return backBtn('Home')+'<h2 class="ptitle">Gift cards</h2>'+seg+'<p class="note">'+intro+'</p>'+tiles+
-   '<div class="actions"><button class="btn pop" type="button" data-go="cardnew">'+postTxt+'</button></div>'+
-   '<h2 class="csub">'+(br==='All'?'All categories':esc(br))+'</h2>'+
-   (list.map(function(x){return cardRow(x,false)}).join('')||emptyBox('🎁','No listings here yet',empty,''))+
-   safetyBox()+
-   (mine.length?'<h2 class="csub">Your listings</h2>'+mine.map(function(x){return cardRow(x,true)}).join(''):'');
+  var tab=S.cside||'sell',need=cardNeed(tab);
+  var rows=CARD_BRANDS.map(function(b){var o=cardBest(b,tab);return {b:b,o:o}});
+  rows.sort(function(x,y){
+    if(!!x.o.n!==!!y.o.n)return x.o.n?-1:1;
+    if(!x.o.n)return CARD_BRANDS.indexOf(x.b)-CARD_BRANDS.indexOf(y.b);
+    if(need==='swap')return y.o.n-x.o.n;
+    return need==='buy'?y.o.rate-x.o.rate:x.o.rate-y.o.rate;
+  });
+  var intro={sell:'Selling a card? See what traders pay right now.',buy:'Buying a card? See the lowest prices right now.',swap:'Want to swap one card for another? See who is offering.'}[tab];
+  return '<h2 class="ptitle">Gift cards</h2>'+cardSeg(tab)+'<p class="note">'+intro+' Tap a card to see every trader.</p>'+
+   '<h2 class="csub first">Popular cards</h2><div class="plist" role="list">'+rows.map(function(r,i){return popRow(r.b,i+1,tab)}).join('')+'</div>'+
+   cardPostBtn(tab)+safetyBox()+cardMine();
+}
+function cardBrandView(){
+  var tab=S.cside||'sell',b=S.cbrand||'Amazon',need=cardNeed(tab),i=CARD_BRANDS.indexOf(b)+1;
+  var list=cardOffers(b,need).sort(function(x,y){
+    if(need==='swap')return ms(y.createdAt)-ms(x.createdAt);
+    var cx=Object.keys(CARD_CUR).indexOf(x.cur)-Object.keys(CARD_CUR).indexOf(y.cur);if(cx)return cx;
+    return (need==='buy'?y.rate-x.rate:x.rate-y.rate)||ms(y.createdAt)-ms(x.createdAt);
+  });
+  var empty={sell:'No one is buying '+b+' right now. Check back soon, or post your card for sale.',buy:'No one is selling '+b+' right now. Check back soon, or post what you want to buy.',swap:'No one is offering a '+b+' exchange right now. Check back soon, or post your own.'}[tab];
+  var intro={sell:'Best rates first. Pick a trader and message them.',buy:'Lowest prices first. Pick a seller and message them.',swap:'Newest first. Pick an offer and message them.'}[tab];
+  return backBtn('Gift cards')+'<div class="bhead">'+brandMark(b,i,true)+'<div><h2 class="ptitle">'+esc(b)+'</h2><p class="note">'+list.length+(list.length===1?' offer':' offers')+' · '+intro+'</p></div></div>'+cardSeg(tab)+
+   (list.map(function(x){return cardRow(x,false)}).join('')||emptyBox('🎁','No offers yet',empty,''))+
+   cardPostBtn(tab)+safetyBox()+cardMine();
 }
 function cardNewView(){
   if(!iAmVerified())return backBtn('Gift cards')+'<div class="panel"><h2>Get verified to post</h2><p class="note">To keep scammers out, only ID-verified accounts can post gift card listings. Anyone can browse and message.</p><div class="actions"><button class="btn" type="button" data-go="verify">Get verified</button></div></div>';
@@ -1700,7 +1737,7 @@ app.addEventListener('click',async function(e){
   if(d.seller){openSeller(d.seller);return}
   if(d.svc){openService(d.svc);return}
   if(d.cs){S.cside=d.cs;S.cpside=d.cs;render();return}
-  if(d.cb){S.cbrand=d.cb;render();return}
+  if(d.cbr){S.cbrand=d.cbr;go('cardbrand');return}
   if(d.cp){S.cpside=d.cp;[].forEach.call(t.parentNode.querySelectorAll('[data-cp]'),function(b){b.setAttribute('aria-pressed',String(b===t))});cardSideUI();return}
   if(d.cd){cardAct(d);return}
   if(id==='cardGo'){postCard(t);return}
